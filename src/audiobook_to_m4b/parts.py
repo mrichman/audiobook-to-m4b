@@ -112,9 +112,10 @@ def adts_frames(path: Path) -> int:
 
 def encode_in_parts(
     plan: BookPlan, decoded: list[tuple[Path, int]], n: int, tmpd: Path
-) -> list[str]:
+) -> tuple[list[str], str]:
     """Encode the decoded files in n pieces at once and join them; returns
-    the ffmpeg input options for the joined audio."""
+    the ffmpeg input options for the joined audio and the setts bitstream
+    filter to copy it with."""
     aac = plan.audio.mode == "aac"
     frame = 1024 if aac else 4096
     total = sum(k for _, k in decoded)
@@ -199,6 +200,10 @@ def encode_in_parts(
         raise
     finally:
         pool.shutdown(wait=True)
+    # Joined ADTS keeps the raw AAC timebase (1/28224000); the muxer gives
+    # the chapter track that timescale, and any chapter over ~76 s overflows
+    # it. Put the timestamps in a 1/sample_rate timebase, as --audio copy does.
+    setts = f"setts=time_base=1/{plan.audio.sample_rate}"
     if aac:
         joined = tmpd / "joined.aac"
         with joined.open("wb") as fh:
@@ -206,9 +211,20 @@ def encode_in_parts(
                 with p.open("rb") as src:
                     shutil.copyfileobj(src, fh)
                 p.unlink()
-        return ["-itsoffset", f"{-delay / plan.audio.sample_rate:.9f}", "-i", str(joined)]
+        # The last frame is padded out to 1024 samples. A one-piece encode
+        # gives its last packet only the samples that are audio, and the MP4
+        # edit list ends there; do the same, or the book gains the padding.
+        frames = adts_frames(joined)
+        extra = frames * frame - delay - total
+        if not 0 <= extra < frame:
+            die(f"the joined parts hold {frames} AAC frames, not {(total + delay) / frame:.1f}")
+        if extra:
+            last = f"DURATION*{frame - extra}/{frame}"
+            setts += f":duration=if(eq(N\\,{frames - 1})\\,{last}\\,DURATION)"
+        inputs = ["-itsoffset", f"{-delay / plan.audio.sample_rate:.9f}", "-i", str(joined)]
+        return inputs, setts
     lst = tmpd / "parts.txt"
     lst.write_text(
         "ffconcat version 1.0\n" + "".join(f"file '{p}'\n" for p in outs), encoding="utf-8"
     )
-    return ["-f", "concat", "-safe", "0", "-i", str(lst)]
+    return ["-f", "concat", "-safe", "0", "-i", str(lst)], setts

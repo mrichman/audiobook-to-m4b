@@ -199,17 +199,8 @@ def build_book(plan: BookPlan, args) -> Path:
         parts = encode_parts(plan, args, decoded)
         if parts > 1:
             try:
-                audio_in = encode_in_parts(plan, decoded, parts, tmpd)
-                # Joined ADTS keeps the raw AAC timebase (1/28224000); the
-                # muxer gives the chapter track that timescale, and any
-                # chapter over ~76 s overflows it. Put the timestamps in a
-                # 1/sample_rate timebase, as --audio copy does.
-                audio_args = [
-                    "-c:a",
-                    "copy",
-                    "-bsf:a",
-                    f"setts=time_base=1/{plan.audio.sample_rate}",
-                ]
+                audio_in, setts = encode_in_parts(plan, decoded, parts, tmpd)
+                audio_args = ["-c:a", "copy", "-bsf:a", setts]
             except BookError as e:
                 warn(f"encoding in parts didn't work out ({e}); encoding in one piece")
         cmd = [

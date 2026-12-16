@@ -94,20 +94,10 @@ def test_aac_parts_join_without_a_gap_or_a_click(aac_pair):
     assert sum(e == 0 for e in errors) >= len(errors) / 2
 
 
-def test_aac_parts_are_never_shorter(aac_pair):
-    whole, parts = aac_pair
-    assert 0 <= len(parts) - len(whole) < 1024
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="the joined AAC keeps the last frame's padding (up to 1023 samples): "
-    "the MP4 edit list is shifted for the encoder delay at the start but not "
-    "trimmed at the end",
-)
 def test_aac_parts_keep_the_exact_length(aac_pair):
+    # The last frame's padding (here 10 samples; up to 1023) is not audio.
     whole, parts = aac_pair
-    assert len(parts) == len(whole)
+    assert len(parts) == len(whole) == BOUNDS[-1] * RATE
 
 
 def test_alac_parts_are_identical_to_one_piece(chirp_book, tmp_path, run_main, capsys, short_parts):
