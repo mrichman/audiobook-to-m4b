@@ -1,0 +1,20 @@
+{
+    "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+    "python.testing.pytestEnabled": true,
+    "python.testing.unittestEnabled": false,
+    // One process, so breakpoints work; `just test` runs in parallel.
+    "python.testing.pytestArgs": ["-n0"],
+    "[python]": {
+        "editor.defaultFormatter": "charliermarsh.ruff",
+        "editor.formatOnSave": true,
+        "editor.codeActionsOnSave": {
+            "source.organizeImports.ruff": "explicit"
+        },
+        "editor.rulers": [100]
+    },
+    "files.exclude": {
+        "**/__pycache__": true,
+        ".pytest_cache": true,
+        ".ruff_cache": true
+    }
+}

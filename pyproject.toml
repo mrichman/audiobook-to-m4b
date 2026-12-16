@@ -37,17 +37,27 @@ ignore = ["B905"]  # zip() over sequences of different lengths is intended
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# In parallel on every core; -n0 runs in one process (for a debugger or -s).
+addopts = "-q -n auto"
+
+[tool.coverage.run]
+source = ["audiobook_to_m4b"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
 
 [dependency-groups]
 dev = [
     "basedpyright>=1.40.2",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "pytest-xdist>=3.9.0",
     "ruff>=0.17.7",
 ]
 
 [tool.basedpyright]
-include = ["src", "tests"]
+include = ["src", "tests", "scripts"]
 pythonVersion = "3.15"
 venvPath = "."
 venv = ".venv"

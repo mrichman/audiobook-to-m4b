@@ -1,0 +1,11 @@
+{
+    "recommendations": [
+        "charliermarsh.ruff",
+        "detachhead.basedpyright",
+        "ms-python.python",
+        "tamasfe.even-better-toml",
+        "nefrob.vscode-just-syntax"
+    ],
+    // basedpyright replaces these; running both shows every error twice.
+    "unwantedRecommendations": ["ms-pyright.pyright", "ms-python.vscode-pylance"]
+}

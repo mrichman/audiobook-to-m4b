@@ -327,12 +327,50 @@ uv run basedpyright          # type check
 ```
 
 The tests generate short tones and covers with FFmpeg and don't touch the
-network.
+network. They run in parallel on every core (pytest-xdist); add `-n0` to run
+them in one process, for `pdb` or `-s`.
 
 With [just](https://github.com/casey/just) installed, the same tasks are
-recipes: `just check` runs everything CI runs, `just fmt` fixes and formats,
-`just run ARGS` runs the program, `just docker-build` and `just docker-test` build
-the image and run the tests in it, and `just` lists the rest.
+recipes (`just` lists them all):
+
+| Recipe | Does |
+| --- | --- |
+| `just check` | everything CI runs: lint, type check, tests |
+| `just fmt` | fixes what ruff can, and formats |
+| `just test ARGS` | the tests; arguments go to pytest, e.g. `just test -k parts -n0` |
+| `just cov` | the tests with coverage: missing lines in the terminal, the full report in `htmlcov/` |
+| `just run ARGS` | the program from this checkout |
+| `just sample-library DIR` | a fake library and downloads folder to try it on (below) |
+| `just hooks` | lint and format check before each commit (`git commit --no-verify` skips it) |
+| `just docker-build`, `just docker-test` | build the image, and run the tests in it |
+
+**Trying changes on a library.** `just sample-library /tmp/abooks` makes
+`/tmp/abooks/library`, with one book for most problems `--audit` reports (MP3
+inside an .m4b, a book split over two folders, a duplicate, loose files, bad
+tags, download leftovers and more), and `/tmp/abooks/downloads`, with folders of
+MP3s to build. It takes a second and a couple of MB:
+
+```sh
+just run /tmp/abooks/library --audit --collection-folder "Star Wars"
+just run /tmp/abooks/library --audit --fix all --organize --clean -n
+just run /tmp/abooks/downloads --batch -n
+```
+
+**Seeing the external commands.** `--debug` (or `AUDIOBOOK_TO_M4B_DEBUG=1`)
+prints every ffmpeg, ffprobe and other command to stderr as it starts,
+quoted so you can paste it into a shell, and how it ended:
+
+```text
++ [1] ffprobe -v warning -print_format json -show_format -show_streams -show_chapters 'Book/01 Intro.mp3'
++ [2] ffprobe -v warning -print_format json -show_format -show_streams -show_chapters 'Book/02 Rain.mp3'
+  [1] ffprobe: exit 0, 0.02 s
+```
+
+Commands run side by side, so the number pairs each end with its start.
+
+**Editor.** `.vscode/` points VS Code and VSCodium at `.venv`, formats with Ruff
+on save, runs the tests in one process so breakpoints work, and recommends the
+Ruff, basedpyright, Python, TOML and just extensions.
 
 ### Layout
 
@@ -359,6 +397,7 @@ src/audiobook_to_m4b/
   library/           --audit and what it can fix: audit, fix, organize,
                      splits, housekeeping, duplicates, fill
 tests/
+scripts/sample_library.py   the fake library for trying changes
 ```
 
 ## License

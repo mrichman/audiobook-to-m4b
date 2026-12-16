@@ -1,0 +1,7 @@
+#!/bin/sh
+# Lint and format check before each commit. Turn on with `just hooks`
+# (git config core.hooksPath .githooks); skip once with `git commit --no-verify`.
+# Checks the working tree, so unstaged changes count too.
+set -e
+uv run --frozen ruff check --quiet || { echo "pre-commit: ruff check failed (just fmt fixes most)" >&2; exit 1; }
+uv run --frozen ruff format --check --quiet || { echo "pre-commit: not formatted (run just fmt)" >&2; exit 1; }

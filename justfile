@@ -19,6 +19,10 @@ run *args:
 test *args:
     uv run pytest "$@"
 
+# Run the tests and report coverage: missing lines here, the full report in htmlcov/
+cov *args:
+    uv run pytest --cov --cov-report=term-missing --cov-report=html "$@"
+
 # Lint and check formatting
 lint:
     uv run ruff check
@@ -35,6 +39,14 @@ fmt:
 
 # Everything CI runs
 check: lint typecheck test
+
+# Check formatting and lint before each commit (.githooks/pre-commit)
+hooks:
+    git config core.hooksPath .githooks
+
+# Make a fake library and downloads folder in DIR to try the program on
+sample-library dir:
+    uv run python scripts/sample_library.py "$1"
 
 # Build the wheel and sdist into dist/
 build:
@@ -68,5 +80,5 @@ docker-run dir *args:
 
 # Remove build output and caches
 clean:
-    rm -rf dist .pytest_cache .ruff_cache
+    rm -rf dist .pytest_cache .ruff_cache htmlcov .coverage
     find . -name __pycache__ -type d -not -path './.venv/*' -prune -exec rm -rf {} +

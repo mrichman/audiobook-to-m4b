@@ -6,3 +6,7 @@ dist
 .pytest_cache
 .ruff_cache
 **/.DS_Store
+.vscode
+.githooks
+htmlcov
+.coverage

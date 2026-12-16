@@ -1,0 +1,19 @@
+# Weekly pull requests for newer GitHub Actions and Python packages (uv.lock).
+# The Dockerfile's base images are pinned through ARGs, which Dependabot can't
+# follow: bump the ARGs at the top of the Dockerfile by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
