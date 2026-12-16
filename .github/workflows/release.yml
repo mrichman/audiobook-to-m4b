@@ -1,6 +1,6 @@
-# On a version tag (v0.2.0; `just release 0.2.0` makes one): test, then publish
-# the package to PyPI and a linux/amd64 + linux/arm64 image to ghcr.io, then
-# make a GitHub release with the wheel and sdist.
+# On a version tag (v0.2.0; `just release 0.2.0` makes one): test on Linux and
+# macOS, then publish the package to PyPI and a linux/amd64 + linux/arm64 image
+# to ghcr.io, then make a GitHub release with the wheel and sdist.
 #
 # PyPI uses trusted publishing, so no token is stored here: the project on
 # pypi.org lists this repository, release.yml and the "pypi" environment as a
@@ -49,8 +49,13 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  macos:
+    uses: ./.github/workflows/macos.yml
+    permissions:
+      contents: read
+
   pypi:
-    needs: [build, test]
+    needs: [build, test, macos]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -68,7 +73,7 @@ jobs:
       - run: uv publish --trusted-publishing always dist/*
 
   image:
-    needs: [build, test]
+    needs: [build, test, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: read

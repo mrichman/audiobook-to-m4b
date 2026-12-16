@@ -409,6 +409,10 @@ Ruff, basedpyright, Python, TOML and just extensions.
 ### Layout
 
 ```text
+**macOS.** CI tests on Linux, in the Docker image. The macOS workflow runs the
+suite on a macOS runner with Homebrew's FFmpeg every Monday, before every
+release, and on demand from the Actions tab.
+
 src/audiobook_to_m4b/
   cli.py             entry point: one book, a batch, a library or interactive mode
   options.py         command-line options and the config file

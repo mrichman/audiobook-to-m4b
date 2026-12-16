@@ -1,0 +1,29 @@
+# The suite on macOS with Homebrew's FFmpeg: weekly, by hand, and before every
+# release (release.yml calls it). CI runs on Linux only, so this is what
+# exercises the macOS code paths, such as reading `mount` for network shares
+# and Apple's AAC encoder (aac_at).
+name: macOS
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install FFmpeg
+        env:
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ENV_HINTS: "1"
+        run: |
+          brew install ffmpeg
+          ffmpeg -version | head -1
+      - run: uv run --frozen pytest
