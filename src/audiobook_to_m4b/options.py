@@ -1,0 +1,360 @@
+"""Command-line options and the config file that sets their defaults."""
+
+import argparse
+from pathlib import Path
+lazy import importlib.metadata
+lazy import tomllib
+
+from .audible import AUDIBLE_DOMAINS
+from .constants import CONFIG_PATH, DEFAULT_ARCHIVE, STATE_DIR
+from .util import warn
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        description="Merge audiobook files in a directory into one chapterized .m4b.",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    ap.add_argument(
+        "directory",
+        nargs="?",
+        default=".",
+        help="folder with the audio files (with --batch: a library of folders)",
+    )
+    ap.add_argument("--config", default=str(CONFIG_PATH), help="file with default options")
+    ap.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {importlib.metadata.version('audiobook-to-m4b')}",
+    )
+
+    g = ap.add_argument_group("output")
+    g.add_argument("-o", "--output", help="output file (default: <dir>/<title>.m4b)")
+    g.add_argument("--output-dir", help="write books here instead of their own folders")
+    g.add_argument(
+        "--layout",
+        choices=["flat", "author-title", "abs"],
+        default="flat",
+        help="with --output-dir: flat; author-title (Author/Title/); or abs (Author/Series/Title/)",
+    )
+    g.add_argument(
+        "--no-replace-existing",
+        dest="replace_existing",
+        action="store_false",
+        help="with --output-dir: don't look for a copy of the book already there "
+        "(normally it's replaced in place, with --force, so Audiobookshelf "
+        "keeps your progress)",
+    )
+    g.add_argument(
+        "-f",
+        "--force",
+        action="store_true",
+        help="overwrite an existing output (also converts an .m4b in place)",
+    )
+    g.add_argument("-n", "--dry-run", action="store_true", help="print the plan and exit")
+    g.add_argument(
+        "-i",
+        "--interactive",
+        action="store_true",
+        help="ask what to do here (one book, every book below, or a library "
+        "check), recommend options for what's in the folder, then show the "
+        "plan and the equivalent command and ask before doing anything",
+    )
+    g.add_argument(
+        "--batch",
+        action="store_true",
+        help="convert every folder under DIRECTORY that holds audio files",
+    )
+    g.add_argument(
+        "--no-verify",
+        dest="verify",
+        action="store_false",
+        help="skip checking the new file before it replaces anything",
+    )
+    g.add_argument(
+        "--report",
+        action="store_true",
+        help="report on the source audio: damaged frames, cut-off files, "
+        "loudness, runtime, chapter pace, cover size",
+    )
+    g.add_argument(
+        "--archive-sources",
+        nargs="?",
+        const=DEFAULT_ARCHIVE,
+        metavar="DIR",
+        help="after a verified build, move the source files to DIR/<folder>",
+    )
+
+    g = ap.add_argument_group("library (DIRECTORY is the library's top folder)")
+    g.add_argument(
+        "--audit",
+        action="store_true",
+        help="report books that won't play on Apple devices, aren't one .m4b, "
+        "share or sit loose in a folder, or lack chapters or a good cover",
+    )
+    g.add_argument(
+        "--organize",
+        action="store_true",
+        help="(implies --audit) move loose books into Author/Title folders (with "
+        "--abs-scan, their progress and bookmarks follow them)",
+    )
+    g.add_argument(
+        "--fix",
+        nargs="?",
+        const="playback",
+        choices=["playback", "all"],
+        help="(implies --audit) convert books that won't play on Apple devices to "
+        "one ALAC .m4b in place (all: also merge books made of separate "
+        "files, which play fine but take 3-5x the space as ALAC, and join "
+        "books split across folders such as 'Title CD1'/'Title CD2'); the "
+        "old files go to _replaced/ in the library",
+    )
+    g.add_argument(
+        "--clean",
+        action="store_true",
+        help="(implies --audit) move leftovers to _replaced/ in the library (never "
+        "deletes): folders without audio that hold only notes and images, "
+        "download leftovers (.torrent, .nfo, .smbdelete*), files from "
+        "interrupted builds, and the separate files an .m4b beside them was "
+        "made from (when its length matches)",
+    )
+    g.add_argument(
+        "--dedupe",
+        action="store_true",
+        help="(implies --audit) of each set of copies of the very same recording, "
+        "keep the best (a folder of its own, chapters, cover, one file) and "
+        "move the others to _replaced/_duplicates/, asking for each set; "
+        "with --abs-scan the kept copy takes over their progress and bookmarks",
+    )
+    g.add_argument("--yes", action="store_true", help="with --dedupe: don't ask, accept each plan")
+    g.add_argument(
+        "--collection-folder",
+        action="append",
+        dest="collection_folders",
+        metavar="NAME",
+        help="a top-level folder holding a franchise by many authors ('Star Wars'), "
+        "not one author; repeat it, or set collection_folders = [...] in the "
+        "config. Its name is never taken as an author: --fix looks its books "
+        "up on Audible (as --lookup), --fill replaces an author tag that only "
+        "names it (the edition confirmed by running time), and the audit "
+        "doesn't expect tags to name it",
+    )
+    g.add_argument(
+        "--fill",
+        nargs="?",
+        const="both",
+        choices=["both", "chapters", "covers"],
+        help="(implies --audit) give books without chapters Audible's chapter list "
+        "(placed on the recording's pauses) and books without a cover, or "
+        "with one under 600 px, Audible's 2400 px cover; only where Audible "
+        "has the same title and author with the same running time (to 2%%). "
+        "An .m4b is rewritten without touching its audio (checked); a folder "
+        "of separate files gets a cover.jpg. In a --collection-folder, an "
+        "author tag that only names the folder gets the edition's authors",
+    )
+    g.add_argument("--limit", type=int, help="with --fix or --fill: do at most this many books")
+    g.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=1,
+        help="with --batch or --fix: build this many books at once (an encode "
+        "uses about one CPU core); each book's output then goes to a log "
+        f"in {STATE_DIR}/logs/",
+    )
+    g.add_argument(
+        "--cores",
+        type=int,
+        metavar="N",
+        help="CPU cores to use (default: all). A long book (an hour or more) "
+        "is encoded in pieces on the cores --jobs leaves free, then "
+        "joined seamlessly; --cores 1 encodes each book in one piece",
+    )
+    g.add_argument(
+        "--min-free",
+        type=float,
+        default=20,
+        metavar="GB",
+        help="with --batch or --fix: don't start a book that would leave less "
+        "free disk space than this",
+    )
+    g.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="with --batch or --fix: try books that failed before even if their "
+        f"files haven't changed (they are listed in {STATE_DIR}/failed.json)",
+    )
+    g.add_argument(
+        "--notify",
+        metavar="URL|COMMAND",
+        help="when a --batch or --fix run ends, POST a summary to URL (e.g. an "
+        "ntfy.sh topic) or run COMMAND with a title and message as its last "
+        "two arguments",
+    )
+    g.add_argument(
+        "--only", metavar="TEXT", help="with --audit: only books whose folder path contains TEXT"
+    )
+
+    g = ap.add_argument_group("audio")
+    g.add_argument(
+        "--audio",
+        choices=["auto", "copy", "alac", "aac"],
+        default="auto",
+        help="auto: copy AAC/ALAC inputs, encode everything else (MP3 included) "
+        "to lossless ALAC; copy: keep the original frames, even MP3 (which "
+        "won't play in Apple Books/iOS); alac: lossless; aac: lossy",
+    )
+    g.add_argument(
+        "--normalize",
+        nargs="?",
+        type=float,
+        const=-18.0,
+        metavar="LUFS",
+        help="even out loudness to this target (re-encodes; default -18)",
+    )
+    g.add_argument("-b", "--bitrate", help="AAC bitrate, e.g. 64k (--audio aac only)")
+    g.add_argument("--sample-rate", type=int, help="output sample rate (alac/aac only)")
+    g.add_argument("--channels", type=int, choices=[1, 2], help="output channels (alac/aac)")
+    g.add_argument("--encoder", help="ffmpeg AAC encoder (--audio aac only)")
+
+    g = ap.add_argument_group("chapters")
+    g.add_argument(
+        "--chapters",
+        default="auto",
+        choices=["auto", "title", "filename", "number", "embedded", "silence", "audible"],
+        help="auto: the inputs' own markers if they have them, else one per "
+        "file named by track title or filename; title/filename/number: one "
+        "per file; embedded: the inputs' markers; silence: split at long "
+        "gaps; audible: the Audible edition's list, snapped to pauses",
+    )
+    g.add_argument(
+        "--silence-db",
+        type=float,
+        default=-70.0,
+        help="--chapters silence: level counted as silence, in dB",
+    )
+    g.add_argument(
+        "--silence-min",
+        type=float,
+        default=1.5,
+        help="--chapters silence: shortest gap that marks a chapter, in seconds",
+    )
+    g.add_argument(
+        "--chapter-titles",
+        metavar="FILE|gutenberg[:ID]|audible|narration",
+        help="titles from a file (one per line), Project Gutenberg's text, the "
+        "Audible edition, or the narrator reading each heading (Whisper). "
+        "Used only if the count matches",
+    )
+
+    g = ap.add_argument_group("metadata")
+    for name in ("title", "author", "narrator", "year", "genre", "description", "publisher"):
+        g.add_argument(f"--{name}")
+    g.add_argument("--series", help="series name (default: from tags or a 'Series: X #N' comment)")
+    g.add_argument("--series-part", help="number within the series")
+    g.add_argument(
+        "--raw-title",
+        action="store_true",
+        help="keep the title as tagged: don't move a leading series and number "
+        "('The Stormlight Archive [04] Rhythm Of War') into the series tags",
+    )
+    g.add_argument(
+        "--clean-title",
+        action="store_true",
+        help="drop '(Unabridged)' and the like from the title and file name",
+    )
+    g.add_argument("-c", "--cover", help="cover image (default: image in dir, else embedded art)")
+    g.add_argument(
+        "--cover-source",
+        choices=["auto", "local", "online"],
+        default="auto",
+        help="auto: local cover, else Audible's; online: Audible's 2400 px cover "
+        "when the edition is confirmed; local: never download one",
+    )
+
+    g = ap.add_argument_group("online")
+    g.add_argument(
+        "-l",
+        "--lookup",
+        action="store_true",
+        help="fill missing metadata from Audible's catalog (sends the title and author to Audible)",
+    )
+    g.add_argument("--asin", help="use this Audible edition's metadata (implies --lookup)")
+    g.add_argument(
+        "--audible-tolerance",
+        type=float,
+        default=3.0,
+        metavar="PCT",
+        help="--chapters audible: how far, in percent, the recording's length "
+        "may differ from Audible's, as when a rip plays at another speed "
+        "(default 3)",
+    )
+    g.add_argument(
+        "--region",
+        choices=sorted(AUDIBLE_DOMAINS),
+        default="us",
+        help="Audible marketplace to search",
+    )
+    g.add_argument(
+        "--no-listen",
+        dest="listen",
+        action="store_false",
+        help="with --lookup: don't transcribe the opening credits to identify the edition",
+    )
+    g.add_argument("--whisper", help="path to the whisper command (default: on PATH)")
+    g.add_argument(
+        "--whisper-model", default="base.en", help="Whisper model for credits and chapter titles"
+    )
+
+    g = ap.add_argument_group("Audiobookshelf")
+    g.add_argument(
+        "--abs-scan",
+        action="store_true",
+        help="ask Audiobookshelf to rescan after writing, then set the new books' "
+        "chapters there to match the files",
+    )
+    g.add_argument(
+        "--no-abs-sync-chapters",
+        dest="abs_sync_chapters",
+        action="store_false",
+        help="with --abs-scan: leave Audiobookshelf's stored chapters alone",
+    )
+    g.add_argument("--abs-url", help="Audiobookshelf server URL")
+    g.add_argument("--abs-token", help="API token (or set ABS_TOKEN)")
+    g.add_argument(
+        "--abs-library",
+        help="library name or ID (default: the one the output is in, or the only one)",
+    )
+    return ap
+
+
+def load_config(path: Path, ap: argparse.ArgumentParser) -> dict:
+    if not path.is_file():
+        return {}
+    with path.open("rb") as fh:
+        data = tomllib.load(fh)
+    dests = {a.dest for a in ap._actions}
+    cfg = {}
+    for k, v in data.items():
+        key = k.replace("-", "_")
+        if key in dests and key not in ("directory", "config"):
+            cfg[key] = v
+        else:
+            warn(f"{path}: unknown option {k!r} ignored")
+    return cfg
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    ap = build_parser()
+    pre, _ = ap.parse_known_args(argv)
+    ap.set_defaults(**load_config(Path(pre.config).expanduser(), ap))
+    args = ap.parse_args(argv)
+    if args.batch and args.output:
+        ap.error("--batch writes one file per book; use --output-dir instead of -o")
+    if args.organize or args.fix or args.clean or args.dedupe or args.fill:
+        args.audit = True  # they work on a library, which the audit reads first
+    if args.audit and (args.batch or args.output or args.output_dir):
+        ap.error("--audit works on the library in DIRECTORY; drop --batch/-o/--output-dir")
+    if args.jobs < 1:
+        ap.error("--jobs must be 1 or more")
+    return args

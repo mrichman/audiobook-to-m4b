@@ -1,0 +1,399 @@
+"""Running many builds: side by side, with an ETA, space checks and a record of failures."""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+lazy import platform
+lazy import shlex
+lazy import tempfile
+lazy import time
+lazy from collections import deque
+lazy from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+lazy import truststore
+
+from . import routing
+from .archive import library_archive, prepare_archive
+from .constants import STATE_DIR
+from .encode import stop_encodes
+from .fs import builds_locally
+from .net import http_get
+from .routing import ROUTE
+from .util import BookError, fmt_span, fmt_time, safe_name, warn
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
+@dataclass
+class Job:
+    name: str  # shown in the progress lines
+    key: str  # the book's folder, for the failure record
+    seconds: float  # length of its audio (0 if not known)
+    need: int  # disk space the build needs, output and temp files
+    where: Path  # where the output goes
+    mtime: float  # newest source file, to notice when it's replaced
+    work: Callable[[], Path | None]  # builds it; None: nothing to do after all
+
+
+def space_needed(seconds: float, rate: int, channels: int, args) -> int:
+    """Rough bytes for the output plus the decoded temp files."""
+    pcm = seconds * (rate or 44100) * (channels or 2) * 2
+    if args.audio == "aac":
+        m = re.match(r"(\d+)", args.bitrate or "")
+        kbps = int(m.group(1)) if m else (128 if (args.channels or channels) != 1 else 64)
+        out = seconds * kbps * 1000 / 8
+    else:
+        out = pcm * 0.55  # ALAC of decoded speech; copied audio is smaller
+    temp = 0 if args.audio == "copy" else pcm * 0.75  # FLAC at level 0
+    return int(out + temp)
+
+
+def newest_mtime(files: list[Path]) -> float:
+    return max((f.stat().st_mtime for f in files if f.exists()), default=0.0)
+
+
+def failures_file() -> Path:
+    return STATE_DIR.expanduser() / "failed.json"
+
+
+def load_failures() -> dict[str, dict]:
+    try:
+        return json.loads(failures_file().read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return {}
+
+
+def save_failures(data: dict[str, dict]) -> None:
+    path = failures_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
+    tmp.replace(path)
+
+
+def device_free(p: Path) -> tuple[int, int]:
+    """(device, free bytes) of the file system p is on, or would be on."""
+    while not p.exists():
+        p = p.parent
+    return p.stat().st_dev, shutil.disk_usage(p).free
+
+
+FAILED_DIR = "_failed"  # in the library's _replaced/: failures and their logs
+
+
+class LibraryFailures:
+    """The failure record kept in the library itself (_replaced/_failed/),
+    so a run from another computer can be looked into from anywhere: each
+    failed book's error, when and where it ran, and a copy of its log."""
+
+    def __init__(self, library: Path | None):
+        self.dir = library_archive(library) / FAILED_DIR if library else None
+        self.library = library
+        self.data: dict[str, dict] = {}
+        if self.dir:
+            try:
+                self.data = json.loads((self.dir / "failed.json").read_text(encoding="utf-8"))
+            except OSError, ValueError:
+                pass
+
+    def _key(self, j: Job) -> str:
+        assert self.library is not None  # only called when self.dir is set
+        try:
+            return str(Path(j.key.removeprefix("fill:")).relative_to(self.library)) + (
+                " (fill)" if j.key.startswith("fill:") else ""
+            )
+        except ValueError:
+            return j.key
+
+    def failed(self, j: Job, err: str, log: Path | None) -> None:
+        if not self.dir:
+            return
+        try:
+            prepare_archive(self.dir)
+            entry = {
+                "error": err[:4000],
+                "when": time.strftime("%Y-%m-%d %H:%M"),
+                "computer": platform.node(),
+            }
+            if log and log.exists():
+                kept = self.dir / f"{time.strftime('%Y%m%d-%H%M%S')} {log.name}"
+                shutil.copyfile(log, kept)
+                entry["log"] = kept.name
+            self.data[self._key(j)] = entry
+            self._save()
+        except OSError as e:
+            warn(f"couldn't record the failure in {self.dir} ({e})")
+
+    def done(self, j: Job) -> None:
+        if self.dir and self.data.pop(self._key(j), None) is not None:
+            try:
+                self._save()
+            except OSError:
+                pass
+
+    def _save(self) -> None:
+        assert self.dir is not None
+        tmp = self.dir / "failed.json.tmp"
+        tmp.write_text(
+            json.dumps(self.data, indent=1, sort_keys=True, ensure_ascii=False), encoding="utf-8"
+        )
+        tmp.replace(self.dir / "failed.json")
+
+
+def print_failures(failed: list[tuple[str, str]]) -> None:
+    """The failures at the end of a run, each with ffmpeg's or the check's reason."""
+    for n, e in failed:
+        head, *more = e.splitlines()
+        print(f"  failed: {n}: {head}", file=sys.stderr)
+        for line in more:
+            print(f"    {line.strip()}", file=sys.stderr)
+
+
+def run_jobs(
+    jobs: list[Job], args, library: Path | None = None
+) -> tuple[list[Path], list[tuple[str, str]]]:
+    """Build each job, args.jobs at a time; returns (written, [(name, error)]).
+    Failures are also recorded in library/_replaced/_failed/ with their logs."""
+    failures = load_failures()
+    lib_failures = LibraryFailures(None if args.dry_run else library)
+    if not args.retry_failed:
+        before = [
+            j for j in jobs if j.key in failures and failures[j.key].get("mtime", 0) >= j.mtime
+        ]
+        if before:
+            print(
+                f"\nSkipping {len(before)} book(s) that failed before and haven't changed "
+                "since (--retry-failed tries them again):",
+                file=sys.stderr,
+            )
+            for j in before[:10]:
+                print(
+                    f"  {j.name}: {failures[j.key].get('error', '?').splitlines()[0]}",
+                    file=sys.stderr,
+                )
+            if len(before) > 10:
+                print(f"  ... and {len(before) - 10} more; see {failures_file()}", file=sys.stderr)
+            jobs = [j for j in jobs if j not in before]
+    n = max(1, min(args.jobs, len(jobs) or 1))
+    routing.builds_at_once = n
+    min_free = int(args.min_free * 1e9)
+    temp_dir = Path(tempfile.gettempdir())
+    logs = None
+    if n > 1:
+        logs = STATE_DIR.expanduser() / "logs" / time.strftime("%Y%m%d-%H%M%S")
+        logs.mkdir(parents=True, exist_ok=True)
+        print(
+            f"\nBuilding {len(jobs)} book(s), {n} at a time; each book's output goes to {logs}/",
+            file=sys.stderr,
+        )
+
+    lock = threading.Lock()
+    reserved: dict[int, int] = {}  # device -> bytes promised to running builds
+    written: list[Path] = []
+    failed: list[tuple[str, str]] = []
+    total = sum(j.seconds for j in jobs)
+    done_s = 0.0
+    counted = 0
+    t0 = time.monotonic()
+    stopping = threading.Event()
+
+    def demands(j: Job) -> dict[int, tuple[int, int]]:
+        """device -> (free, bytes this job needs there)."""
+        out_dev, out_free = device_free(j.where)
+        tmp_dev, tmp_free = device_free(temp_dir)
+        temp_part = j.need // 2 if args.audio != "copy" else 0
+        out_part = j.need - temp_part
+        d = {out_dev: (out_free, out_part)}
+        free, need = d.get(tmp_dev, (tmp_free, 0))
+        # For a network share the book is built in the temp folder, then copied.
+        local = out_part if builds_locally(j.where / "x") else 0
+        d[tmp_dev] = (free, need + temp_part + local)
+        return d
+
+    def short_of(j: Job) -> str | None:
+        for dev, (free, need) in demands(j).items():
+            if free - reserved.get(dev, 0) - need < min_free:
+                return (
+                    f"not enough disk space: needs about {need / 1e9:.0f} GB and "
+                    f"{args.min_free:g} GB must stay free, "
+                    f"{(free - reserved.get(dev, 0)) / 1e9:.0f} GB available"
+                )
+        return None
+
+    def reserve(j: Job, sign: int) -> None:
+        with lock:
+            for dev, (_, need) in demands(j).items():
+                reserved[dev] = reserved.get(dev, 0) + sign * need
+
+    def log_of(i: int, j: Job) -> Path | None:
+        return logs / f"{i:04d} {safe_name(j.name)[:90]}.log" if logs else None
+
+    def run_one(i: int, j: Job) -> Path | None:
+        log = log_of(i, j)
+        if log is None:
+            return j.work()
+        with log.open("w", encoding="utf-8", buffering=1) as fh:
+            ROUTE.log = fh
+            try:
+                return j.work()
+            except BookError as e:
+                print(f"error: {e}", file=sys.stderr)
+                raise
+            finally:
+                ROUTE.log = None
+
+    def report(
+        i: int, j: Job, started: float, out: Path | None, err: str | None, lasting: bool = True
+    ) -> None:
+        """Print how a job went; lasting failures are remembered for later runs."""
+        nonlocal done_s, counted
+        counted += 1
+        took = fmt_span(time.monotonic() - started)
+        if err is None:
+            done_s += j.seconds
+            if out:
+                written.append(out)
+            failures.pop(j.key, None)
+            lib_failures.done(j)
+            what = f"done in {took}" if out else "nothing to do"
+        else:
+            failed.append((j.name, err))
+            if lasting and not stopping.is_set():
+                failures[j.key] = {
+                    "error": err[:4000],
+                    "mtime": j.mtime,
+                    "when": time.strftime("%Y-%m-%d %H:%M"),
+                }
+                lib_failures.failed(j, err, log_of(i, j))
+            what = (f"FAILED after {took}: " if lasting else "not started: ") + err.splitlines()[0]
+        save_failures(failures)
+        elapsed = time.monotonic() - t0
+        if total and done_s:
+            # Audio still to build, at the pace so far (in audio seconds per second).
+            remaining = sum(x.seconds for x in pending_jobs) + sum(
+                x.seconds for x, _ in running.values()
+            )
+            span = fmt_span(remaining * elapsed / done_s)
+            eta = (
+                f"; {done_s / total:.0%} of the audio done, "
+                + ("" if span.startswith("under") else "about ")
+                + f"{span} to go"
+                if remaining
+                else ""
+            )
+        else:
+            eta = ""
+        print(f"[{counted}/{len(jobs)}] {j.name}: {what}{eta}", file=sys.stderr)
+        if err:
+            for line in err.splitlines()[1:]:
+                print(f"  {line.strip()}", file=sys.stderr)
+            if logs:
+                print(f"  log: {log_of(i, j)}", file=sys.stderr)
+
+    pending = deque(enumerate(jobs, 1))
+    pending_jobs = [j for _, j in pending]
+    running: dict = {}  # future -> (job, (index, started))
+    if n == 1:
+        while pending:
+            i, j = pending.popleft()
+            pending_jobs.remove(j)
+            if msg := short_of(j):
+                report(i, j, time.monotonic(), None, msg, lasting=False)
+                continue
+            print(f"\n=== [{i}/{len(jobs)}] {j.name}", file=sys.stderr)
+            started = time.monotonic()
+            try:
+                out = run_one(i, j)
+            except BookError as e:
+                print(f"error: {e}", file=sys.stderr)
+                report(i, j, started, None, str(e))
+            else:
+                report(i, j, started, out, None)
+        return written, failed
+
+    pool = ThreadPoolExecutor(n)
+    last_beat = time.monotonic()
+    try:
+        while pending or running:
+            while pending and len(running) < n:
+                i, j = pending[0]
+                if msg := short_of(j):
+                    if running:
+                        break  # wait for a running build to finish and free its space
+                    pending.popleft()
+                    pending_jobs.remove(j)
+                    report(i, j, time.monotonic(), None, msg, lasting=False)
+                    continue
+                pending.popleft()
+                pending_jobs.remove(j)
+                reserve(j, +1)
+                running[pool.submit(run_one, i, j)] = (j, (i, time.monotonic()))
+                print(
+                    f"started: {j.name}"
+                    + (f" ({fmt_time(j.seconds)} of audio)" if j.seconds else ""),
+                    file=sys.stderr,
+                )
+            finished, _ = wait(list(running), timeout=60, return_when=FIRST_COMPLETED)
+            for fut in finished:
+                j, (i, started) = running.pop(fut)
+                reserve(j, -1)
+                try:
+                    report(i, j, started, fut.result(), None)
+                except BookError as e:
+                    report(i, j, started, None, str(e))
+                except Exception as e:  # noqa: BLE001 - one book's bug shouldn't stop the rest
+                    report(i, j, started, None, f"{type(e).__name__}: {e}")
+            if not finished and time.monotonic() - last_beat >= 600:
+                last_beat = time.monotonic()
+                print(
+                    "  still building: "
+                    + ", ".join(
+                        f"{j.name} ({fmt_span(time.monotonic() - st)})"
+                        for j, (_, st) in running.values()
+                    ),
+                    file=sys.stderr,
+                )
+    except KeyboardInterrupt:
+        stopping.set()
+        print("\ninterrupted: stopping the builds in progress ...", file=sys.stderr)
+        stop_encodes()  # each build then fails and removes its partial file
+        pool.shutdown(wait=True, cancel_futures=True)
+        raise
+    pool.shutdown(wait=True)
+    return written, failed
+
+
+def notify(args, title: str, message: str) -> None:
+    """Tell --notify how a run went: POST to a URL (ntfy-style), or run a command
+    with the title and message as its last two arguments."""
+    target = getattr(args, "notify", None)
+    if not target or args.dry_run:
+        return
+    try:
+        if re.match(r"https?://", target):
+            truststore.inject_into_ssl()
+            http_get(
+                target, data=message.encode(), method="POST", headers={"Title": title}, timeout=30
+            )
+        else:
+            subprocess.run([*shlex.split(target), title, message], check=False, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        warn(f"--notify failed ({e})")
+
+
+def run_summary(
+    what: str, written: list[Path], failed: list[tuple[str, str]], started: float
+) -> tuple[str, str]:
+    title = f"audiobook-to-m4b: {what} " + (
+        "finished" if not failed else f"finished, {len(failed)} failed"
+    )
+    lines = [f"{len(written)} book(s) written in {fmt_span(time.monotonic() - started)}."]
+    lines += [f"failed: {n}: {e.splitlines()[0]}" for n, e in failed[:10]]
+    return title, "\n".join(lines)

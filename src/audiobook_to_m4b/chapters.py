@@ -1,0 +1,137 @@
+"""Chapter starts: from files, embedded markers, silences or Audible's list."""
+
+import re
+from typing import TYPE_CHECKING
+
+from .constants import MIN_CHAPTER
+from .metadata import has_words
+from .transcribe import detect_silence
+from .util import fmt_time, pmap, warn
+
+if TYPE_CHECKING:
+    from .discovery import Track
+
+
+def merge_starts(starts: list[float], total: float) -> list[float]:
+    merged: list[float] = []
+    for st in sorted(starts):
+        if total - st < MIN_CHAPTER and merged:
+            continue
+        if not merged or st - merged[-1] >= MIN_CHAPTER:
+            merged.append(st)
+    return merged or [0.0]
+
+
+def timeline_silences(
+    tracks: list[Track], durations: list[float], noise_db: float, min_len: float
+) -> list[list[tuple[float, float]]]:
+    return pmap(
+        lambda td: detect_silence(td[0].path, noise_db, min_len, td[1]),
+        list(zip(tracks, durations)),
+    )
+
+
+def silence_chapter_starts(
+    tracks: list[Track], durations: list[float], noise_db: float, min_len: float
+) -> list[float]:
+    """Chapter start times on the output timeline, from long silences.
+
+    A silence inside a file starts a chapter just before the speech after it.
+    A file that ends (or begins) with one starts a chapter at the file
+    boundary; a file that doesn't carries its chapter into the next file.
+    """
+    silences = timeline_silences(tracks, durations, noise_db, min_len)
+    starts = [0.0]
+    offset = 0.0
+    for i, (sil, dur) in enumerate(zip(silences, durations)):
+        for s, e in sil:
+            if e >= dur - 0.6:  # trailing: next file starts a chapter
+                if i + 1 < len(tracks):
+                    starts.append(offset + dur)
+            elif s <= 0.5:  # leading: this file starts a chapter
+                starts.append(offset)
+            else:
+                starts.append(offset + max(s, e - 0.5))
+        offset += dur
+    return merge_starts(starts, offset)
+
+
+def embedded_chapters(
+    tracks: list[Track], file_starts: list[float], per_file: list[str]
+) -> tuple[list[float], list[str | None]]:
+    """The inputs' own chapter markers; files without any count as one."""
+    starts: list[float] = []
+    titles: list[str | None] = []
+    for t, fs, name in zip(tracks, file_starts, per_file):
+        if t.chapters:
+            # Markers copied from another release can run past this file's
+            # audio; one there would get an end before its start, which
+            # FFmpeg refuses ("Chapter end time ... before start").
+            past = [s for s, _, _ in t.chapters if s >= t.duration - 0.5]
+            if past:
+                warn(
+                    f"{t.path.name}: {len(past)} of its {len(t.chapters)} chapter markers "
+                    f"start past the end of the audio ({fmt_time(t.duration)}), first at "
+                    f"{fmt_time(past[0])}; ignoring those. The markers probably come from a "
+                    "different release, so the rest may be misplaced too: consider "
+                    "--chapters audible or silence"
+                )
+            for s, _, title in t.chapters:
+                if s >= t.duration - 0.5:
+                    continue
+                starts.append(fs + max(0.0, s))
+                # A code such as "STORMLIGHT0303P01" is numbered instead.
+                titles.append(title if title and has_words(title) else None)
+        else:
+            starts.append(fs)
+            # A placeholder "Chapter N" counts files; leave it to be numbered
+            # by its place among all the chapters.
+            titles.append(None if re.fullmatch(r"Chapter \d+", name) else name)
+    pairs = sorted(zip(starts, titles), key=lambda st: st[0])
+    out_s, out_t = [], []
+    for s, ti in pairs:
+        if out_s and s - out_s[-1] < 0.5:
+            continue
+        out_s.append(s)
+        out_t.append(ti)
+    return out_s, out_t
+
+
+def audible_chapter_starts(
+    data: dict,
+    total: float,
+    tracks: list[Track],
+    durations: list[float],
+    max_diff: float = 0.03,
+) -> tuple[list[float], list[str], str]:
+    """Audible's chapter list scaled to this recording, snapped to its pauses."""
+    intro = (data.get("brandIntroDurationMs") or 0) / 1000
+    outro = (data.get("brandOutroDurationMs") or 0) / 1000
+    theirs = data["runtimeLengthMs"] / 1000 - intro - outro
+    scale = total / theirs
+    if abs(scale - 1) > max_diff:
+        raise LookupError(
+            f"Audible's edition runs {fmt_time(theirs)}, yours "
+            f"{fmt_time(total)} ({(scale - 1) * 100:+.1f}%): probably not the "
+            "same recording (if it is, at another speed, allow it with "
+            "--audible-tolerance)"
+        )
+    chs = data["chapters"]
+    raw = [max(0.0, c["startOffsetMs"] / 1000 - intro) * scale for c in chs]
+    raw[0] = 0.0
+    gaps: list[tuple[float, float]] = []
+    offset = 0.0
+    for sil, dur in zip(timeline_silences(tracks, durations, -50, 0.6), durations):
+        gaps += [(offset + s, offset + e) for s, e in sil]
+        offset += dur
+    window = max(10.0, 0.002 * total)
+    starts, snapped = [0.0], 0
+    for r in raw[1:]:
+        near = [(abs(e - r), max(s, e - 0.5)) for s, e in gaps if abs(e - r) <= window]
+        if near:
+            starts.append(min(near)[1])
+            snapped += 1
+        else:
+            starts.append(r)
+    titles = [c.get("title") or f"Chapter {i}" for i, c in enumerate(chs, 1)]
+    return starts, titles, f"{snapped} of {len(chs) - 1} breaks snapped to pauses"

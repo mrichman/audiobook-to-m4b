@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">audiobook-to-m4b</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#26324F"/>
+      <stop offset="1" stop-color="#141B2D"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
+  <!-- bookmark ribbon -->
+  <path d="M84 97h9v21l-4.5-4.5L84 118z" fill="#E5484D"/>
+  <!-- page block -->
+  <rect x="31" y="19" width="72" height="88" rx="6" fill="#F4EADA"/>
+  <path d="M100.5 28v70" stroke="#D9CBB2" stroke-width="1"/>
+  <!-- cover and spine -->
+  <rect x="26" y="14" width="72" height="88" rx="6" fill="#F5A524"/>
+  <path d="M32 14h7v88h-7a6 6 0 0 1-6-6V20a6 6 0 0 1 6-6z" fill="#D9821A"/>
+  <!-- waveform in three chapters, on a timeline with a marker at each chapter start -->
+  <g fill="#1B2440">
+    <rect x="41.75" y="51" width="3.5" height="16" rx="1.75"/>
+    <rect x="47.25" y="44" width="3.5" height="30" rx="1.75"/>
+    <rect x="52.75" y="49" width="3.5" height="20" rx="1.75"/>
+    <rect x="61.25" y="46" width="3.5" height="26" rx="1.75"/>
+    <rect x="66.75" y="40" width="3.5" height="38" rx="1.75"/>
+    <rect x="72.25" y="50" width="3.5" height="18" rx="1.75"/>
+    <rect x="80.75" y="43" width="3.5" height="32" rx="1.75"/>
+    <rect x="86.25" y="52" width="3.5" height="14" rx="1.75"/>
+    <rect x="91.75" y="48" width="3.5" height="22" rx="1.75"/>
+    <rect x="41.75" y="86" width="53.5" height="2" rx="1"/>
+    <circle cx="43.5" cy="87" r="3"/>
+    <circle cx="63" cy="87" r="3"/>
+    <circle cx="82.5" cy="87" r="3"/>
+  </g>
+</svg>

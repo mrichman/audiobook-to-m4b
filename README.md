@@ -1,0 +1,366 @@
+# <img src="assets/logo.svg" alt="audiobook-to-m4b" width="450">
+
+[![CI](https://github.com/mrichman/audiobook-to-m4b/actions/workflows/ci.yml/badge.svg)](https://github.com/mrichman/audiobook-to-m4b/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.15+](https://img.shields.io/badge/python-3.15%2B-blue.svg)](https://www.python.org/downloads/)
+[![FFmpeg 9.1+](https://img.shields.io/badge/FFmpeg-9.1%2B-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
+[![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![basedpyright](https://img.shields.io/badge/basedpyright-checked-42b983)](https://docs.basedpyright.com)
+
+Turn a folder of audiobook files into one chapterized `.m4b` that plays in Apple
+Books, iOS players such as Absorb, and Audiobookshelf. It can also check a whole
+Audiobookshelf library and fix what it finds.
+
+- **Lossless by default.** AAC and ALAC inputs are copied bit for bit; anything
+  else, MP3 included, is encoded to ALAC. Lossy AAC is opt-in.
+- **Chapters from wherever they are:** one per file, the inputs' own markers,
+  gaps in the audio, or the Audible edition's chapter list snapped to pauses.
+- **Chapter titles** from a text file, Project Gutenberg, Audible, or the
+  narrator reading each heading aloud (transcribed with Whisper).
+- **Metadata** from tags and folder names, optionally filled in from Audible's
+  catalog, with series, sort tags and cover art.
+- **Checked before anything is replaced:** chapter count, cover, length, tags,
+  Apple playability, and that the audio is identical to the source.
+- **Whole libraries:** batch conversion, parallel builds with an ETA, and an
+  audit that finds and fixes unplayable, split, duplicated or badly tagged books.
+
+## Requirements
+
+- macOS or Linux
+- [uv](https://docs.astral.sh/uv/), which installs Python 3.15 for you if you
+  don't have it
+- [FFmpeg](https://ffmpeg.org/) 9.1 or newer (`ffmpeg` and `ffprobe` on your
+  `PATH`). Older versions work except for keeping MP3s as they are
+  (`--audio copy`): 9.0 writes uneven timestamps, and 8.0 and 7.1 write a file
+  whose length is wrong, which the checks then refuse.
+- Optional: [OpenAI Whisper](https://github.com/openai/whisper) (the `whisper`
+  command), for `--chapter-titles narration` and for matching an Audible edition
+  by its opening credits. Its model is downloaded on first use.
+
+On macOS with Homebrew:
+
+```sh
+brew install uv ffmpeg
+brew install openai-whisper   # optional
+```
+
+## Install
+
+```sh
+uv tool install git+https://github.com/mrichman/audiobook-to-m4b
+```
+
+This puts `audiobook-to-m4b` on your `PATH` in its own environment. To upgrade
+later, run `uv tool upgrade audiobook-to-m4b`.
+
+To try it without installing:
+
+```sh
+uvx --from git+https://github.com/mrichman/audiobook-to-m4b audiobook-to-m4b --help
+```
+
+## Docker
+
+The image holds the program, Python and FFmpeg 9.1, so you need nothing else
+installed. Whisper is not included, so `--chapter-titles narration` and
+matching an Audible edition by its opening credits aren't available in it.
+
+### Build
+
+```sh
+git clone https://github.com/mrichman/audiobook-to-m4b
+cd audiobook-to-m4b
+docker build -t audiobook-to-m4b .
+```
+
+The image is built for the machine you build it on. To build for another
+architecture, such as an Intel NAS from an Apple Silicon Mac:
+
+```sh
+docker buildx build --platform linux/amd64 -t audiobook-to-m4b --load .
+```
+
+To build for both and push to your registry, use
+`--platform linux/amd64,linux/arm64 --push` with a registry tag instead of
+`--load`. `--build-arg FFMPEG_VERSION=...` picks another FFmpeg, and
+`docker build --target test .` runs the test suite against the image's FFmpeg.
+
+### Run
+
+The container works in `/books`. Mount the folder that holds your book folders
+there and name the book's folder. Mount the parent rather than the book folder
+itself, so the program sees the "Author - Title" folder name it reads metadata
+from.
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v ~/Downloads:/books \
+  audiobook-to-m4b "Brandon Sanderson - The Way of Kings" --dry-run
+```
+
+- `--user "$(id -u):$(id -g)"` makes the files it writes yours instead of
+  root's.
+- Paths given as options are paths inside the container, so mount anything you
+  name. For example, to convert every book in Downloads into a library:
+
+  ```sh
+  docker run --rm --user "$(id -u):$(id -g)" \
+    -v ~/Downloads:/books -v /Volumes/Audiobooks:/library \
+    audiobook-to-m4b /books --batch --output-dir /library --layout abs --jobs 4
+  ```
+
+- Interactive mode needs a terminal: `docker run --rm -it ... audiobook-to-m4b -i`.
+- `--abs-url` must be an address the container can reach. `localhost` is the
+  container itself, not your computer.
+- Builds decode to the container's `/tmp`, which needs a few GB free for a long
+  book. If the container's storage is small, mount a disk there
+  (`-v /path/to/scratch:/tmp`).
+
+### Keep settings and state between runs
+
+The program keeps its config file, build logs, record of failed books and
+Audible lookup cache under its home folder, `/home/abook` in the container.
+`--archive-sources` with no folder also moves sources there. Mount a volume on
+it to keep them, and mount your config file if you have one:
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" \
+  -v abook-home:/home/abook \
+  -v ~/.config/audiobook-to-m4b.toml:/home/abook/.config/audiobook-to-m4b.toml:ro \
+  -v ~/Downloads:/books \
+  audiobook-to-m4b /books --batch
+```
+
+## Quick start
+
+```sh
+cd ~/Downloads/"Brandon Sanderson - The Way of Kings"
+audiobook-to-m4b --dry-run      # show what would be written
+audiobook-to-m4b                # build it
+audiobook-to-m4b -i             # ask, recommend, confirm, then build
+```
+
+The book is written next to its sources as `<Title>.m4b`. Use `-o FILE` or
+`--output-dir DIR` to put it elsewhere.
+
+## Examples
+
+```sh
+audiobook-to-m4b . --lookup                  # fill metadata from Audible
+audiobook-to-m4b . --asin B0143R3LJM         # use one specific Audible edition
+audiobook-to-m4b . --chapters silence --chapter-titles gutenberg
+audiobook-to-m4b . --chapters silence --chapter-titles narration
+audiobook-to-m4b . --chapters audible --chapter-titles audible --lookup
+audiobook-to-m4b . --audio aac -b 64k        # smaller, lossy
+audiobook-to-m4b ~/Downloads --batch --lookup --report
+audiobook-to-m4b /Volumes/Audiobooks --audit                               # report only
+audiobook-to-m4b /Volumes/Audiobooks --audit --fix --organize --abs-scan -n
+```
+
+Run `audiobook-to-m4b --help` for every option.
+
+## How it works
+
+### Audio
+
+Audio is never re-encoded lossily by default. AAC or ALAC inputs with matching
+formats are copied bit for bit; anything else, MP3 included, is encoded to ALAC,
+which is lossless.
+
+| `--audio` | What you get |
+| --- | --- |
+| `auto` (default) | Copy AAC/ALAC, encode everything else to ALAC |
+| `alac` | Always lossless ALAC |
+| `aac` | Smaller, lossy AAC (`-b 64k` sets the bitrate) |
+| `copy` | Keep MP3 frames as they are, about a quarter of ALAC's size, but Apple Books and iOS players can't play MP3 inside an `.m4b` |
+
+`--normalize` evens out loudness. This changes the audio, so it re-encodes.
+
+A book of an hour or more is encoded in pieces on several cores at once and
+joined without a gap or a click, so one long book uses the whole machine.
+`--cores` limits the cores used.
+
+### Chapters (`--chapters`)
+
+By default there is one chapter per file, or the inputs' own chapter markers when
+they have them (an `.m4b`, or MP3s with ID3 chapters). `silence` splits at long
+gaps in the audio; `audible` uses the Audible edition's chapter list, scaled to
+your recording and snapped to pauses.
+
+### Chapter titles (`--chapter-titles`)
+
+- A text file with one title per line
+- `gutenberg`: the book's text from Project Gutenberg
+- `audible`: the Audible edition's titles
+- `narration`: transcribe each chapter's opening with Whisper and take the
+  heading the narrator reads ("Chapter 15. The Forest God")
+
+Titles are used only if their count matches the chapters. Titles taken from file
+tags lose the part every file shares, so "The Stormlight Archive [01] The Way Of
+Kings [01-01]" becomes "Chapter 1".
+
+### Metadata
+
+Metadata is read from the first file's tags, filled in from an "Author - Title"
+folder name, and can be overridden on the command line. A title that leads with
+its series ("The Stormlight Archive [04] Rhythm Of War", "Culture 03 - Use of
+Weapons") is split into title and series tags; `--raw-title` keeps it whole.
+Sort tags are written so "The X" files under X and authors under their last name.
+
+`--lookup` fills gaps from Audible's catalog:
+
+- Facts about the book (author, series) come from any matching title.
+- Facts about a recording (narrator, publisher, year, description, ASIN, cover)
+  come only from a confirmed edition. An edition is confirmed when its runtime
+  agrees and its narrator or publisher matches the opening credits (transcribed
+  with Whisper) or, failing that, your tags. You can also pick one from a list,
+  or name one with `--asin`.
+- An edition confirmed by the credits, picked or named replaces your tags (they
+  can be wrong). One matched by tags only fills gaps. Command-line options
+  always win.
+
+### Checks
+
+After building, the file is checked before it replaces anything: chapter count
+and QuickTime chapter track (needed by Apple/iOS players), cover, length, tags,
+Apple playability, and that the audio is identical to the source (copied
+packets, or decoded samples for ALAC).
+
+`--report` adds a quality report on the sources: damaged frames and where they
+are, files that start or end mid-speech, loudness, runtime against Audible,
+chapters whose pace is off (with `--chapter-titles gutenberg`), and
+low-resolution covers.
+
+### Many books (`--batch`)
+
+`--batch` treats the directory as a library: every folder below it that holds
+audio files is a book. Books whose `.m4b` is newer than their sources are
+skipped.
+
+- `--output-dir` with `--layout abs` writes `Author/Series/Title/` folders for
+  Audiobookshelf.
+- `--abs-scan` asks Audiobookshelf to rescan afterwards, then sets each rebuilt
+  book's chapters there to match the new file (Audiobookshelf otherwise keeps
+  the chapter list it stored before).
+- `--archive-sources` moves the source files away after a verified build.
+- `--jobs N` builds N books at once, writing each book's output to a log and
+  showing an ETA. A book that would leave less than `--min-free` GB free waits
+  or is left for later.
+- Failed books are remembered and skipped next time until their files change
+  (`--retry-failed` tries them again). A long run can be stopped with Ctrl-C or
+  SIGTERM, which also removes partial files, and started again with the same
+  command. Failures are also recorded in the library under
+  `_replaced/_failed/`.
+- A book written to a network share (SMB, NFS, AFP) is built on the local disk,
+  checked, then copied over and checked again.
+- `--notify` posts a summary to a URL (such as an ntfy topic) or runs a command
+  at the end.
+
+### A whole library (`--audit`)
+
+`--audit DIRECTORY` reads an Audiobookshelf library and reports:
+
+- books that won't play in Apple Books or iOS players (MP3 inside `.m4b`)
+- books made of separate files, several books sharing a folder, and books loose
+  in an author folder (Audiobookshelf then treats the whole folder as one book)
+- books split across folders ("Title CD1", "Title [02]", "part 3")
+- damaged files, video files, books without chapters or a good cover
+- possible duplicates (the same title, or the same length and a similar title)
+- housekeeping: folders without audio, download leftovers, files from
+  interrupted builds, Audible files
+- tags that disagree with the folders or say nothing useful
+
+Then, if you ask:
+
+| Option | What it does |
+| --- | --- |
+| `--fix` | Converts books that won't play to ALAC `.m4b` in place. `--fix all` also merges separate files and joins split books. |
+| `--organize` | Moves loose books into `Author/Title` folders. |
+| `--clean` | Moves leftovers away (never deletes). Ebooks, documents and your notes stay. |
+| `--dedupe` | Keeps the best copy of each recording and moves the rest to `_replaced/_duplicates/`, asking for each set unless `--yes`. |
+| `--fill` | Gives books without chapters Audible's chapter list, and books without a good cover Audible's 2400 px one, where Audible has the same book at the same running time. |
+
+Each of these turns on `--audit`. Replaced files go to `_replaced/` in the
+library, which Audiobookshelf ignores. With `--abs-scan`, moved, merged and
+deduplicated books keep their listening progress and bookmarks. Use `-n` first
+to see what would change.
+
+### Interactive mode (`-i`)
+
+Asks what to do in the folder (make one book, make every book below it, or check
+it as a library), looks at what's there and recommends answers: audio format
+with estimated sizes, Audible lookup, the best chapter source, and a
+"Series 01 - Title" title when the folder and its neighbours are named that way.
+It then shows the plan and the equivalent command line, and changes nothing
+until you say so. Enter takes the recommended answer; `q` quits.
+
+## Configuration
+
+Defaults for any option can go in `~/.config/audiobook-to-m4b.toml`, using the
+long option names with underscores:
+
+```toml
+region = "uk"
+output_dir = "~/Audiobooks"
+layout = "abs"
+abs_url = "https://abs.example.com"
+abs_scan = true
+report = true
+collection_folders = ["Star Wars", "Star Trek"]
+```
+
+The Audiobookshelf API token can be given with `--abs-token` or the `ABS_TOKEN`
+environment variable. Build logs and the record of failed books are kept in
+`~/.local/state/audiobook-to-m4b/`.
+
+## Development
+
+```sh
+git clone https://github.com/mrichman/audiobook-to-m4b
+cd audiobook-to-m4b
+uv sync                       # creates .venv with the package and dev tools
+uv run audiobook-to-m4b --help
+uv run pytest                 # needs ffmpeg; makes its own test audio
+uv run ruff check
+uv run ruff format
+uv run basedpyright          # type check
+```
+
+The tests generate short tones and covers with FFmpeg and don't touch the
+network.
+
+With [just](https://github.com/casey/just) installed, the same tasks are
+recipes: `just check` runs everything CI runs, `just fmt` fixes and formats,
+`just run ARGS` runs the program, `just docker-build` and `just docker-test` build
+the image and run the tests in it, and `just` lists the rest.
+
+### Layout
+
+```text
+src/audiobook_to_m4b/
+  cli.py             entry point: one book, a batch, a library or interactive mode
+  options.py         command-line options and the config file
+  interactive.py     --interactive
+  plan.py            what a book will be built from, and where it goes
+  build.py           decode, encode, verify, put in place
+  encode.py          ffmpeg and the choice of audio format
+  parts.py           one long book encoded in pieces on several cores
+  verify.py          checks on a finished build
+  chapters.py        chapter starts: files, markers, silences, Audible
+  metadata.py        tags, titles, sort names, MP4 atoms
+  discovery.py       finding a book's audio files and cover
+  transcribe.py      Whisper: opening credits and spoken chapter headings
+  audible.py         Audible catalog and Audnexus
+  gutenberg.py       chapter titles from Project Gutenberg
+  audiobookshelf.py  Audiobookshelf API
+  report.py          --report
+  batch.py, jobs.py  many books, side by side
+  archive.py, fs.py, probe.py, routing.py, net.py, util.py, constants.py
+  library/           --audit and what it can fix: audit, fix, organize,
+                     splits, housekeeping, duplicates, fill
+tests/
+```
+
+## License
+
+[MIT](LICENSE)

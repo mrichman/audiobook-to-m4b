@@ -1,0 +1,259 @@
+"""Books split across folders, and merging them."""
+
+import argparse
+import shutil
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING
+lazy import time
+lazy import urllib.error
+lazy import urllib.parse
+lazy import urllib.request
+
+from ..archive import library_archive, move_into
+from ..audiobookshelf import abs_item_for, abs_progress, file_chapters
+from ..build import build_book
+from ..constants import PART_RE
+from ..discovery import find_audio, is_audio
+from ..library.fix import layout_metadata
+from ..plan import plan_book, print_plan
+from ..util import fmt_time, is_collection, norm, safe_name, warn
+
+if TYPE_CHECKING:
+    from ..audiobookshelf import AbsServer
+    from ..library.audit import LibBook
+
+
+# ---- split books -------------------------------------------------------------
+
+
+@dataclass
+class Split:
+    """A book whose parts sit in sibling folders, and where it would be merged."""
+
+    base: str  # the part folders' common name
+    parent: Path  # the folder holding the parts
+    dest: Path  # the folder the merged .m4b goes in
+    parts: list[tuple[int, LibBook]]  # (part number, its folder), in order
+    blocker: str | None = None  # why it can't be merged as it stands
+    output: Path | None = None
+    total: float = 0.0
+    offsets: list[float] = field(default_factory=list)  # where each part starts
+    old_items: list[dict | None] = field(default_factory=list)
+    progress: list[dict | None] = field(default_factory=list)
+    bookmarks: list[list[dict]] = field(default_factory=list)
+
+
+def holds_audio(d: Path, recursive: bool = False) -> bool:
+    if not d.is_dir():
+        return False
+    found = d.rglob("*") if recursive else d.iterdir()
+    return any(x.is_file() and is_audio(x) and "@eaDir" not in x.parts for x in found)
+
+
+def find_splits(books: list[LibBook], root: Path) -> list[Split]:
+    """Books split across sibling folders; marks each part with a 'split' problem."""
+    by_parent: dict[tuple[Path, str], list[tuple[int, str, LibBook]]] = {}
+    for b in books:
+        if b.depth < 1:
+            continue
+        m = PART_RE.match(b.folder.name)
+        if m:
+            n = int(m["n1"] or m["n2"] or m["n3"])
+            base = m["base"].strip(" _.,-")
+            by_parent.setdefault((b.folder.parent, norm(base)), []).append((n, base, b))
+    splits: list[Split] = []
+    for (parent, _), members in by_parent.items():
+        if len(members) < 2:
+            continue
+        members.sort(key=lambda x: x[0])
+        base = next((bs for _, bs, _ in members if bs), "")
+        # Parts in their own folder ("Title/part 1") merge into that folder;
+        # parts loose in an author folder ("Author/Title [01]") into Author/Title.
+        in_book = not base or len(parent.relative_to(root).parts) >= 2
+        dest = parent if in_book else parent / safe_name(base)
+        sp = Split(base or parent.name, parent, dest, [(n, b) for n, _, b in members])
+        nums = [n for n, _ in sp.parts]
+        if nums != list(range(1, len(nums) + 1)):
+            sp.blocker = f"parts {', '.join(map(str, nums))}: some seem to be missing"
+        elif dest == root:
+            sp.blocker = "no folder to put it in"
+        elif holds_audio(dest, recursive=dest != parent):
+            sp.blocker = f"{dest.relative_to(root)} already holds audio"
+        elif outer := next((a for a in dest.parents if root in a.parents and holds_audio(a)), None):
+            sp.blocker = (
+                f"it sits inside {outer.relative_to(root)}, which has audio of its "
+                "own, so Audiobookshelf would still show it as part of that book"
+            )
+        elif bad := [
+            b for _, b in sp.parts if b.has("damaged", "unreadable", "several-books", "mixed")
+        ]:
+            sp.blocker = (
+                f"{bad[0].folder.name} needs attention first ("
+                + ", ".join(
+                    c
+                    for c, _ in bad[0].problems
+                    if c in ("damaged", "unreadable", "several-books", "mixed")
+                )
+                + ")"
+            )
+        for n, b in sp.parts:
+            b.problems.append(
+                (
+                    "split",
+                    f"part {n} of {max(nums)}"
+                    + (f" -> {dest.relative_to(root)}/" if n == 1 else "")
+                    + (f"; not merged: {sp.blocker}" if sp.blocker and n == 1 else ""),
+                )
+            )
+        splits.append(sp)
+    return splits
+
+
+# Documents that came with a book; kept next to the merged .m4b.
+DOC_EXTS = frozenset({".epub", ".pdf", ".mobi", ".azw", ".azw3", ".docx", ".doc", ".rtf"})
+
+
+def tidy_parts(sp: Split, archive: Path) -> None:
+    """After a merge: move each emptied part folder's documents to the book's
+    folder and everything else (images, notes) to the archive, then remove it."""
+    for _, b in sp.parts:
+        part = b.folder
+        if not part.is_dir():
+            continue
+        files = sorted(x for x in part.rglob("*") if x.is_file())
+        docs = [
+            x
+            for x in files
+            if x.suffix.lower() in DOC_EXTS
+            and "@eaDir" not in x.parts
+            and not (sp.dest / x.name).exists()
+        ]
+        for x in docs:
+            shutil.move(str(x), str(sp.dest / x.name))
+        move_into([x for x in files if x not in docs], archive, sp.parent)
+        for x in sorted(
+            (y for y in part.rglob("*") if y.is_dir()), key=lambda y: len(y.parts), reverse=True
+        ):
+            try:
+                x.rmdir()
+            except OSError:
+                pass
+        try:
+            part.rmdir()
+        except OSError:
+            warn(f"{part} isn't empty after the merge; left in place")
+
+
+def merge_split(sp: Split, root: Path, args) -> Path | None:
+    """Build one .m4b from a split book's parts, archiving the parts (with
+    --dry-run, only show the plan)."""
+    a = argparse.Namespace(**vars(args))
+    a.output_dir = None
+    a.output = None
+    a.force = True
+    a.strip_part = True
+    top = sp.parent.relative_to(root).parts[0]
+    a.author_fallback = None if is_collection(top) else top
+    if is_collection(top):
+        a.lookup = True
+    layout_metadata(sp.dest, root, a)
+    per_part = [find_audio(b.folder, None) for _, b in sp.parts]
+    files = [f for fs in per_part for f in fs]
+    plan = plan_book(sp.dest, a, files=files, cover_dir=sp.parts[0][1].folder)
+    plan.archive_dir = library_archive(root) / sp.parent.relative_to(root)
+    plan.source_base = sp.parent
+    a.archive_sources = str(plan.archive_dir)
+    starts = {t.path: fs for t, fs in zip(plan.tracks, plan.file_starts)}
+    sp.offsets = [
+        min((starts[f] for f in fs if f in starts), default=plan.total) for fs in per_part
+    ]
+    sp.total = plan.total
+    print_plan(plan)
+    if args.dry_run:
+        return None
+    out = build_book(plan, a)
+    tidy_parts(sp, plan.archive_dir)
+    sp.output = out
+    return out
+
+
+def abs_capture_split(srv: AbsServer, sp: Split) -> None:
+    """Note each part's Audiobookshelf entry, progress and bookmarks."""
+    bookmarks = srv.get("/api/me").get("bookmarks", [])
+    for _, b in sp.parts:
+        audio = [f for f in b.files if f.exists()]
+        item = None
+        for q in dict.fromkeys(
+            x for x in (*(g.title for g in b.groups), b.folder.name, sp.base) if x
+        ):
+            if audio and (item := abs_item_for(srv, audio[0], q)):
+                break
+        sp.old_items.append(item)
+        sp.progress.append(abs_progress(srv, item["id"]) if item else None)
+        sp.bookmarks.append([x for x in bookmarks if item and x.get("libraryItemId") == item["id"]])
+
+
+def abs_carry_over_split(srv: AbsServer, sp: Split, timeout: float = 300) -> None:
+    """Give the merged book the parts' progress and bookmarks, at their place in
+    the whole, and drop the parts' entries once their files are gone."""
+    if not sp.output or not any(sp.old_items):
+        return
+    title = file_chapters(sp.output)[0]
+    deadline = time.monotonic() + timeout
+    new = None
+    while time.monotonic() < deadline:
+        new = abs_item_for(srv, sp.output, title)
+        if new and not new.get("stale"):
+            break
+        time.sleep(5)
+    else:
+        warn(
+            f"Audiobookshelf hasn't picked up {title!r} yet; the parts' progress wasn't "
+            "carried over"
+        )
+        return
+    ends = sp.offsets[1:] + [sp.total]
+    pos, finished, marks = 0.0, True, 0
+    for i, (p, bms) in enumerate(zip(sp.progress, sp.bookmarks)):
+        p = p or {}
+        if p.get("isFinished"):
+            pos = max(pos, ends[i])
+        elif p.get("currentTime"):
+            pos = max(pos, sp.offsets[i] + float(p["currentTime"]))
+            finished = False
+        else:
+            finished = False
+        for bm in bms:
+            srv.post(
+                f"/api/me/item/{new['id']}/bookmark",
+                {"time": sp.offsets[i] + float(bm["time"]), "title": bm.get("title") or ""},
+            )
+            marks += 1
+    if pos:
+        srv.request(
+            "PATCH",
+            f"/api/me/progress/{new['id']}",
+            {
+                "currentTime": pos,
+                "duration": sp.total,
+                "progress": min(1.0, pos / sp.total),
+                "isFinished": finished,
+            },
+        )
+    dropped = 0
+    for item in filter(None, sp.old_items):
+        try:
+            old = srv.get(f"/api/items/{item['id']}")
+        except urllib.error.HTTPError:
+            continue
+        if old.get("isMissing"):
+            srv.request("DELETE", f"/api/items/{item['id']}")  # the record only
+            dropped += 1
+    print(
+        f"Audiobookshelf: {title!r} took over the parts' progress ({fmt_time(pos)}"
+        f"{', finished' if finished and pos else ''}) and {marks} bookmark(s); removed "
+        f"{dropped} of {sum(1 for x in sp.old_items if x)} part entries",
+        file=sys.stderr,
+    )

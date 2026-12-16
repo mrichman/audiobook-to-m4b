@@ -1,0 +1,47 @@
+"""Output of builds running side by side (--jobs): each build's thread writes to its own log."""
+
+import re
+import threading
+
+ROUTE = threading.local()  # .log: the open log file of the build in this thread
+builds_at_once = 1  # set by run_jobs (--jobs); read as routing.builds_at_once
+
+
+class _RoutedBytes:
+    def __init__(self, owner: Routed):
+        self.owner = owner
+
+    def write(self, b: bytes) -> int:
+        log = getattr(ROUTE, "log", None)
+        if log is None:
+            return self.owner.real.buffer.write(b)
+        # Keep whole lines only: ffmpeg's \r progress updates would fill the log.
+        text = b.decode("utf-8", "replace")
+        log.write("".join(x for x in re.split(r"(?<=[\r\n])", text) if not x.endswith("\r")))
+        return len(b)
+
+    def flush(self) -> None:
+        log = getattr(ROUTE, "log", None)
+        (log or self.owner.real.buffer).flush()
+
+
+class Routed:
+    """Stands in for sys.stdout/sys.stderr while builds run side by side: what
+    a build's thread prints goes to its own log; the rest to the terminal."""
+
+    def __init__(self, real):
+        self.real = real
+        self.buffer = _RoutedBytes(self)
+
+    def write(self, s: str) -> int:
+        log = getattr(ROUTE, "log", None)
+        return (log or self.real).write(s)
+
+    def flush(self) -> None:
+        (getattr(ROUTE, "log", None) or self.real).flush()
+
+    def isatty(self) -> bool:  # no questions from a build that writes to a log
+        return getattr(ROUTE, "log", None) is None and self.real.isatty()
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)

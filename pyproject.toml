@@ -1,0 +1,62 @@
+[project]
+name = "audiobook-to-m4b"
+version = "0.1.0"
+description = "Merge a folder of audiobook files into one chapterized .m4b, and audit and fix an Audiobookshelf library."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Mark Richman", email = "mark@markrichman.com" }
+]
+requires-python = ">=3.15"
+dependencies = ["mutagen>=1.47", "truststore>=0.10"]
+keywords = ["audiobook", "m4b", "ffmpeg", "audiobookshelf", "chapters", "alac"]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Multimedia :: Sound/Audio :: Conversion",
+]
+
+[project.scripts]
+audiobook-to-m4b = "audiobook_to_m4b.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["B905"]  # zip() over sequences of different lengths is intended
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.40.2",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[tool.basedpyright]
+include = ["src", "tests"]
+pythonVersion = "3.15"
+venvPath = "."
+venv = ".venv"
+typeCheckingMode = "standard"
+
+# Tests pass None and SimpleNamespace stand-ins on purpose, and index into
+# results they have just asserted on.
+[[tool.basedpyright.executionEnvironments]]
+root = "tests"
+reportOptionalMemberAccess = false
+reportOptionalSubscript = false
+reportArgumentType = false
