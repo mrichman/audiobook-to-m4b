@@ -57,16 +57,16 @@ def main(argv: list[str] | None = None) -> int:
     COLLECTIONS.update(
         unicodedata.normalize("NFC", c).strip().casefold() for c in args.collection_folders or []
     )
+    root = Path(args.directory).expanduser().resolve()
+    if not root.is_dir():  # a usage error, reported before what's missing from PATH
+        error(f"{root} is not a directory")
+        return ExitCode.USAGE
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
             error(f"{tool} not found on PATH")
             return ExitCode.FAILED
     if msg := ffmpeg_warning(args):
         warn(msg)
-    root = Path(args.directory).expanduser().resolve()
-    if not root.is_dir():
-        error(f"{root} is not a directory")
-        return ExitCode.USAGE
     if args.interactive:
         try:
             return run_interactive(root, list(sys.argv[1:] if argv is None else argv))

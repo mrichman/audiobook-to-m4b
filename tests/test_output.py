@@ -40,7 +40,8 @@ def test_exit_codes_are_stable():
     }
 
 
-def test_a_missing_folder_is_a_usage_error(run_main, tmp_path, capsys):
+def test_a_missing_folder_is_a_usage_error(run_main, tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)  # even without FFmpeg
     assert run_main(str(tmp_path / "nowhere")) == ExitCode.USAGE
     assert "is not a directory" in capsys.readouterr().err
 
