@@ -12,7 +12,7 @@
 
 # The versions are written in the FROM lines, not ARGs, so Dependabot can
 # propose updates to them.
-FROM ghcr.io/astral-sh/uv:0.13.8 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.17 AS uv
 # Static FFmpeg builds (amd64 and arm64). Debian's FFmpeg 7.1 writes MP3 in
 # .m4b (--audio copy) with a wrong length, which the checks then refuse.
 FROM mwader/static-ffmpeg:9.1 AS ffmpeg
