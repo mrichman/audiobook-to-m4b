@@ -1,11 +1,16 @@
 """Small helpers shared by every part of the program."""
 
+import os
 import re
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
+lazy import itertools
 lazy import math
+lazy import shlex
+lazy import time
 lazy import unicodedata
 lazy from concurrent.futures import ThreadPoolExecutor
 
@@ -49,8 +54,40 @@ def warn(msg: str) -> None:
     print(f"warning: {msg}", file=sys.stderr)
 
 
+# --debug (or AUDIOBOOK_TO_M4B_DEBUG=1): show every external command it runs.
+debug = bool(os.environ.get("AUDIOBOOK_TO_M4B_DEBUG"))
+_trace_ids = itertools.count(1)  # pairs a command with its result when they interleave
+
+
+class Traced:
+    """Wraps running an external command. With --debug, prints the command as
+    a line to paste into a shell, then how it ended and how long it took.
+    Set .rc to the exit status before the block ends."""
+
+    def __init__(self, cmd: Sequence[str | Path]):
+        self.cmd = [str(c) for c in cmd]
+        self.rc: int | None = None
+
+    def __enter__(self) -> Traced:
+        self.id = next(_trace_ids)
+        if debug:
+            print(f"+ [{self.id}] {shlex.join(self.cmd)}", file=sys.stderr, flush=True)
+        self.started = time.monotonic()
+        return self
+
+    def __exit__(self, kind, value, tb) -> None:
+        if debug:
+            how = "interrupted" if kind else f"exit {self.rc}"
+            took = time.monotonic() - self.started
+            name = Path(self.cmd[0]).name
+            print(f"  [{self.id}] {name}: {how}, {took:.2f} s", file=sys.stderr, flush=True)
+
+
 def run(cmd: list[str]) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, check=False, capture_output=True, text=True)
+    with Traced(cmd) as t:
+        r = subprocess.run(cmd, check=False, capture_output=True, text=True)
+        t.rc = r.returncode
+    return r
 
 
 def pmap(fn, items) -> list:

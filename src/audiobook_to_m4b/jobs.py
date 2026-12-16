@@ -25,7 +25,7 @@ from .encode import stop_encodes
 from .fs import builds_locally
 from .net import http_get
 from .routing import ROUTE
-from .util import BookError, fmt_span, fmt_time, safe_name, warn
+from .util import BookError, Traced, fmt_span, fmt_time, safe_name, warn
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -383,7 +383,9 @@ def notify(args, title: str, message: str) -> None:
                 target, data=message.encode(), method="POST", headers={"Title": title}, timeout=30
             )
         else:
-            subprocess.run([*shlex.split(target), title, message], check=False, timeout=60)
+            cmd = [*shlex.split(target), title, message]
+            with Traced(cmd) as t:
+                t.rc = subprocess.run(cmd, check=False, timeout=60).returncode
     except (OSError, subprocess.SubprocessError) as e:
         warn(f"--notify failed ({e})")
 

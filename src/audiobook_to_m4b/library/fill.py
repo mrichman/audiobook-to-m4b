@@ -36,6 +36,7 @@ from ..probe import audit_probe
 from ..util import (
     PLACEHOLDER_RE,
     BookError,
+    Traced,
     ffmeta_escape,
     file_size,
     is_collection,
@@ -371,24 +372,23 @@ def apply_fill(f: Fill, root: Path, args) -> Path | None:
 
 def image_px(data: bytes) -> int:
     """The longer side of an image, in pixels (0 if it can't be read)."""
-    out = subprocess.run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-select_streams",
-            "v:0",
-            "-show_entries",
-            "stream=width,height",
-            "-of",
-            "csv=p=0",
-            "-i",
-            "pipe:0",
-        ],
-        input=data,
-        capture_output=True,
-        check=False,
-    ).stdout.decode()
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height",
+        "-of",
+        "csv=p=0",
+        "-i",
+        "pipe:0",
+    ]
+    with Traced(cmd) as t:
+        r = subprocess.run(cmd, input=data, capture_output=True, check=False)
+        t.rc = r.returncode
+    out = r.stdout.decode()
     return max((int(x) for x in re.findall(r"\d+", out)), default=0)
 
 

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, cast
 lazy from collections import deque
 
 from .constants import APPLE_PLAYABLE, COPY_MUXER
-from .util import die, note, run, warn
+from .util import Traced, die, note, run, warn
 
 if TYPE_CHECKING:
     import io
@@ -37,7 +37,14 @@ def run_ffmpeg(
     few messages, which say why when it fails). procs, if given, holds the
     process while it runs, so the caller can stop it.
     """
-    proc = subprocess.Popen(cmd, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    with Traced(cmd) as t:
+        proc = subprocess.Popen(cmd, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+        result = _run_piped(proc, echo, procs)
+        t.rc = result[0]
+        return result
+
+
+def _run_piped(proc: subprocess.Popen, echo: bool, procs: set | None) -> tuple[int, int, list[str]]:
     assert proc.stderr is not None
     with LIVE_LOCK:
         LIVE.add(proc)

@@ -53,6 +53,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     g.add_argument("-n", "--dry-run", action="store_true", help="print the plan and exit")
     g.add_argument(
+        "--debug",
+        action="store_true",
+        help="show each ffmpeg, ffprobe and whisper command as it runs, ready to paste "
+        "into a shell, with its exit status and time (or set AUDIOBOOK_TO_M4B_DEBUG=1)",
+    )
+    g.add_argument(
         "-i",
         "--interactive",
         action="store_true",

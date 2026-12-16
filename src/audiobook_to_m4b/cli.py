@@ -8,6 +8,7 @@ lazy import unicodedata
 
 lazy import truststore
 
+from . import util
 from .audiobookshelf import abs_scan
 from .batch import run_batch
 from .build import build_book
@@ -26,6 +27,8 @@ def _terminated(signum, frame) -> None:
 def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, _terminated)
     args = parse_args(argv)
+    if args.debug:
+        util.debug = True
     COLLECTIONS.clear()
     COLLECTIONS.update(
         unicodedata.normalize("NFC", c).strip().casefold() for c in args.collection_folders or []

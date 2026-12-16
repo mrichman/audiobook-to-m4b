@@ -18,6 +18,7 @@ from .parts import encode_in_parts, encode_parts
 from .report import measure_loudness, write_concat
 from .util import (
     BookError,
+    Traced,
     die,
     ffmeta_escape,
     fmt_time,
@@ -67,29 +68,28 @@ def decode_each(plan: BookPlan, tmpd: Path) -> tuple[Path, int, list[tuple[Path,
         # decodes short (47 samples after the priming is cut) then gave a
         # FLAC whose every later frame "doesn't fit", and the whole file
         # dropped out of the book.
-        r = subprocess.run(
-            [
-                "ffmpeg",
-                "-v",
-                "error",
-                "-y",
-                "-i",
-                str(t.path),
-                "-map",
-                "0:a:0",
-                "-af",
-                ",".join([*conform, "asetnsamples=n=4608:p=0"]),
-                "-c:a",
-                "flac",
-                "-sample_fmt",
-                fmt,
-                "-compression_level",
-                "0",
-                str(out),
-            ],
-            check=False,
-            capture_output=True,
-        )
+        cmd = [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-i",
+            str(t.path),
+            "-map",
+            "0:a:0",
+            "-af",
+            ",".join([*conform, "asetnsamples=n=4608:p=0"]),
+            "-c:a",
+            "flac",
+            "-sample_fmt",
+            fmt,
+            "-compression_level",
+            "0",
+            str(out),
+        ]
+        with Traced(cmd) as tr:
+            r = subprocess.run(cmd, check=False, capture_output=True)
+            tr.rc = r.returncode
         if r.returncode != 0 or not out.exists():
             die(f"couldn't decode {t.path.name}: {r.stderr.decode(errors='replace')[-300:]}")
         # Read the start back: a FLAC this FFmpeg can't read would otherwise
