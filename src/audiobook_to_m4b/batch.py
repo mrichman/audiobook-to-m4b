@@ -8,10 +8,10 @@ lazy import time
 from .build import build_book
 from .constants import AUDIO_EXTS
 from .discovery import find_audio
-from .jobs import Job, newest_mtime, notify, print_failures, run_jobs, run_summary, space_needed
+from .jobs import Job, newest_mtime, notify, print_failures, run_jobs, space_needed
 from .plan import plan_book, print_plan
 from .probe import audit_probe
-from .util import BookError, natural_key, pmap
+from .util import BookError, natural_key, pmap, say
 
 
 def find_book_dirs(root: Path, skip: list[Path]) -> list[Path]:
@@ -52,7 +52,7 @@ def batch_one(d: Path, args) -> Path | None:
         and plan.output.exists()
         and plan.output.stat().st_mtime >= max(t.path.stat().st_mtime for t in plan.tracks)
     ):
-        print(f"up to date: {plan.output}; skipping", file=sys.stderr)
+        say(f"up to date: {plan.output}; skipping")
         return None
     print_plan(plan)
     return None if args.dry_run else build_book(plan, args)
@@ -63,7 +63,7 @@ def run_batch(root: Path, args) -> tuple[list[Path], list[tuple[str, str]]]:
     books = find_book_dirs(root, skip)
     if not books:
         raise BookError(f"no folders with audio files under {root}")
-    print(f"Found {len(books)} book folder(s) under {root}", file=sys.stderr)
+    say(f"Found {len(books)} book folder(s) under {root}")
     started = time.monotonic()
 
     def name(d: Path) -> str:
@@ -72,13 +72,13 @@ def run_batch(root: Path, args) -> tuple[list[Path], list[tuple[str, str]]]:
     todo = []
     for d in books:
         if not args.force and not args.output_dir and up_to_date(d):
-            print(f"up to date: {name(d)}; skipping (use --force to rebuild)", file=sys.stderr)
+            say(f"up to date: {name(d)}; skipping (use --force to rebuild)")
         else:
             todo.append(d)
     if args.dry_run:
         failed: list[tuple[str, str]] = []
         for n, d in enumerate(todo, 1):
-            print(f"\n=== [{n}/{len(todo)}] {name(d)}", file=sys.stderr)
+            say(f"\n=== [{n}/{len(todo)}] {name(d)}")
             try:
                 batch_one(d, args)
             except BookError as e:
@@ -110,11 +110,11 @@ def run_batch(root: Path, args) -> tuple[list[Path], list[tuple[str, str]]]:
     written, failed = run_jobs(
         jobs, args, Path(args.output_dir).expanduser() if args.output_dir else root
     )
-    print(
+    say(
         f"\nBatch: {len(written)} written, {len(failed)} failed, "
         f"{len(books) - len(written) - len(failed)} skipped",
-        file=sys.stderr,
+        always=bool(written or failed),
     )
     print_failures(failed)
-    notify(args, *run_summary("batch", written, failed, started))
+    notify(args, "batch", written, failed, started)
     return written, failed

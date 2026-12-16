@@ -43,6 +43,7 @@ def audit_probe(path: Path) -> dict:
             v for k in ("album_artist", "albumartist", "artist", "author") if (v := tags.get(k))
         ],
         "narrator": first(tags, "narrator", "composer", "performer"),
+        "publisher": first(tags, "publisher", "label"),
         "description": first(tags, "description", "synopsis", "comment"),
         "series": first(tags, "series", "mvnm", "movementname"),
         "series_part": first(tags, "series-part", "series_part", "mvin", "movement"),

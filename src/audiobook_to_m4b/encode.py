@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 lazy from collections import deque
 
+from . import util
 from .constants import APPLE_PLAYABLE, COPY_MUXER
 from .util import Traced, die, note, run, warn
 
@@ -120,11 +121,11 @@ def _pipe_ffmpeg(proc: subprocess.Popen, echo: bool = True) -> tuple[int, int, l
             for ln in kept
             if not ln.endswith(b"\r") and (t := ln.decode("utf-8", "replace").strip())
         )
-        if echo:
+        if echo and not util.quiet:
             out.write(b"".join(kept))
             out.flush()
     if buf and keep(buf):
-        if echo:
+        if echo and not util.quiet:
             out.write(buf)
             out.flush()
         if t := buf.decode("utf-8", "replace").strip():

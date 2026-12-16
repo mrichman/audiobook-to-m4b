@@ -112,3 +112,193 @@ def probe(path: Path) -> dict:
 @pytest.fixture
 def ffprobe():
     return probe
+
+
+# ---- a fake Audiobookshelf ----------------------------------------------------
+
+AUDIO_SUFFIXES = {".mp3", ".m4b", ".m4a", ".flac", ".ogg", ".opus"}
+
+
+class FakeAbs:
+    """An Audiobookshelf server over real HTTP on a free port, with one library.
+
+    Like the real one: a scan makes an item of each folder holding audio (a
+    file at the top is an item by itself), marks items whose files are gone
+    isMissing, reads a new item's chapters from its file but keeps the ones it
+    stored for an item it already knows; DELETE drops only the record. It
+    doesn't honor .ignore, as the real file watcher doesn't for _replaced/.
+    """
+
+    TOKEN = "secret"
+
+    def __init__(self, root: Path):
+        import http.server
+        import threading
+
+        self.root = root
+        self.library = {
+            "id": "lib1",
+            "name": "Audiobooks",
+            "folders": [{"fullPath": str(root.resolve())}],
+        }
+        self.items: dict[str, dict] = {}
+        self.progress: dict[str, dict] = {}
+        self.bookmarks: list[dict] = []
+        self.log: list[tuple[str, str, dict | None]] = []
+        self.fail_next: list[int] = []  # statuses to answer with before serving again
+        self.search_finds = True  # False: the search misses, as fuzzy search can
+        self._ids = 0
+        fake = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+            def _serve(self):
+                import json
+                import urllib.parse
+
+                url = urllib.parse.urlsplit(self.path)
+                query = dict(urllib.parse.parse_qsl(url.query))
+                n = int(self.headers.get("Content-Length") or 0)
+                raw = self.rfile.read(n) if n else b""
+                body = json.loads(raw) if raw else None
+                fake.log.append((self.command, url.path, body))
+                if self.headers.get("Authorization") != f"Bearer {FakeAbs.TOKEN}":
+                    status, out = 401, {"error": "Unauthorized"}
+                elif fake.fail_next:
+                    status, out = fake.fail_next.pop(0), {"error": "busy"}
+                else:
+                    status, out = fake.route(self.command, url.path, query, body)
+                data = json.dumps(out).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            do_GET = do_POST = do_PATCH = do_DELETE = _serve
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, args=(0.02,), daemon=True).start()
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+    def args(self) -> list[str]:
+        """Command-line options pointing the program at this server."""
+        return ["--abs-scan", "--abs-url", self.url, "--abs-token", self.TOKEN]
+
+    def calls(self, method: str, prefix: str = "") -> list[tuple[str, dict | None]]:
+        return [(p, b) for m, p, b in self.log if m == method and p.startswith(prefix)]
+
+    # -- library state
+
+    def scan(self) -> None:
+        found: dict[str, tuple[bool, list[Path]]] = {}
+        for d in [self.root, *sorted(p for p in self.root.rglob("*") if p.is_dir())]:
+            audio = sorted(
+                f
+                for f in d.iterdir()
+                if f.is_file() and f.suffix.lower() in AUDIO_SUFFIXES and not f.name.startswith(".")
+            )
+            if d == self.root:
+                for f in audio:
+                    found[f.name] = (True, [f])
+            elif audio:
+                found[d.relative_to(self.root).as_posix()] = (False, audio)
+        by_rel = {it["relPath"]: it for it in self.items.values()}
+        for rel, (is_file, files) in found.items():
+            media = [{"metadata": {"filename": f.name, "size": f.stat().st_size}} for f in files]
+            if (it := by_rel.get(rel)) is not None:
+                it["media"]["audioFiles"] = media
+                it["isMissing"] = False
+                continue
+            self._ids += 1
+            iid = f"li_{self._ids}"
+            self.items[iid] = {
+                "id": iid,
+                "relPath": rel,
+                "isFile": is_file,
+                "isMissing": False,
+                "title": Path(rel).stem if is_file else Path(rel).name,
+                "media": {"audioFiles": media, "chapters": self._chapters(files)},
+            }
+        for rel, it in by_rel.items():
+            if rel not in found:
+                it["isMissing"] = True
+
+    @staticmethod
+    def _chapters(files: list[Path]) -> list[dict]:
+        if len(files) != 1:
+            return []
+        return [
+            {
+                "id": i,
+                "start": float(c["start_time"]),
+                "end": float(c["end_time"]),
+                "title": (c.get("tags") or {}).get("title") or "",
+            }
+            for i, c in enumerate(probe(files[0]).get("chapters", []))
+        ]
+
+    def item_at(self, rel: str) -> dict:
+        return next(it for it in self.items.values() if it["relPath"] == rel)
+
+    def route(self, method: str, path: str, query: dict, body):
+        parts = path.strip("/").split("/")
+        lib = self.library["id"]
+        match method, parts:
+            case "GET", ["api", "libraries"]:
+                return 200, {"libraries": [self.library]}
+            case "POST", ["api", "libraries", l, "scan"] if l == lib:
+                self.scan()
+                return 200, {}
+            case "GET", ["api", "libraries", l, "items"] if l == lib:
+                return 200, {"results": [dict(it, media={}) for it in self.items.values()]}
+            case "GET", ["api", "libraries", l, "search"] if l == lib:
+                q = query.get("q", "").casefold()
+                hits = [
+                    {"libraryItem": {"id": it["id"]}}
+                    for it in self.items.values()
+                    if self.search_finds and q and (q in it["title"].casefold())
+                ]
+                return 200, {"book": hits}
+            case "GET", ["api", "items", iid] if iid in self.items:
+                return 200, self.items[iid]
+            case "DELETE", ["api", "items", iid] if iid in self.items:
+                del self.items[iid]
+                return 200, {}
+            case "POST", ["api", "items", iid, "chapters"] if iid in self.items:
+                self.items[iid]["media"]["chapters"] = body["chapters"]
+                return 200, {"success": True}
+            case "GET", ["api", "me"]:
+                return 200, {"bookmarks": self.bookmarks}
+            case "GET", ["api", "me", "progress", iid] if iid in self.progress:
+                return 200, self.progress[iid]
+            case "PATCH", ["api", "me", "progress", iid]:
+                self.progress[iid] = {**self.progress.get(iid, {}), **body}
+                return 200, {}
+            case "POST", ["api", "me", "item", iid, "bookmark"]:
+                self.bookmarks.append({"libraryItemId": iid, **body})
+                return 200, {}
+        return 404, {"error": "Not Found"}
+
+
+@pytest.fixture
+def fake_abs(tmp_path, monkeypatch):
+    """Start a FakeAbs for tmp_path/"Audiobooks" (call it with another root),
+    with sleeps between polls and retries skipped."""
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    servers: list[FakeAbs] = []
+
+    def start(root: Path | None = None) -> FakeAbs:
+        srv = FakeAbs(root or tmp_path / "Audiobooks")
+        servers.append(srv)
+        return srv
+
+    yield start
+    for srv in servers:
+        srv.close()

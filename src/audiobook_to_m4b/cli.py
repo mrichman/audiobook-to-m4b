@@ -29,6 +29,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.debug:
         util.debug = True
+    util.quiet = args.quiet
     COLLECTIONS.clear()
     COLLECTIONS.update(
         unicodedata.normalize("NFC", c).strip().casefold() for c in args.collection_folders or []

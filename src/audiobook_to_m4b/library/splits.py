@@ -2,7 +2,6 @@
 
 import argparse
 import shutil
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -18,7 +17,10 @@ from ..constants import PART_RE
 from ..discovery import find_audio, is_audio
 from ..library.fix import layout_metadata
 from ..plan import plan_book, print_plan
-from ..util import fmt_time, is_collection, norm, safe_name, warn
+from ..util import fmt_time, is_collection, norm, safe_name, say, warn
+
+# duplicates imports organize, which imports this module.
+lazy from ..library.duplicates import similar_titles, title_key
 
 if TYPE_CHECKING:
     from ..audiobookshelf import AbsServer
@@ -52,8 +54,51 @@ def holds_audio(d: Path, recursive: bool = False) -> bool:
     return any(x.is_file() and is_audio(x) and "@eaDir" not in x.parts for x in found)
 
 
-def find_splits(books: list[LibBook], root: Path) -> list[Split]:
-    """Books split across sibling folders; marks each part with a 'split' problem."""
+def part_facts(b: LibBook) -> dict[str, str | int | None]:
+    """What a part's (first probed) file says about its edition."""
+    info = next((b.info[f] for f in b.files if b.info.get(f, {}).get("ok")), {})
+    return {
+        "album": info.get("album") or (b.groups[0].title if b.groups else None),
+        "author": info.get("artist"),
+        "narrator": info.get("narrator"),
+        "publisher": info.get("publisher"),
+        "sample rate": info.get("rate") or None,
+        "channels": info.get("channels") or None,
+    }
+
+
+def same_fact(what: str, a, b) -> bool:
+    if what == "album":  # "Long Road, Part 1" and "Long Road (2 of 3)" are one album
+        ka, kb = title_key(str(a)), title_key(str(b))
+        return not ka or not kb or similar_titles(ka, kb)
+    if what in ("sample rate", "channels"):
+        return a == b
+    na, nb = norm(str(a)), norm(str(b))  # "Cy Moor" and "Cy Moor, Jo Kim" agree
+    return na in nb or nb in na
+
+
+def show_fact(what: str, v) -> str:
+    return f"{v} Hz" if what == "sample rate" else str(v) if what == "channels" else repr(v)
+
+
+def edition_differences(parts: list[tuple[int, LibBook]]) -> list[str]:
+    """How the parts disagree about album, author, narrator, publisher or audio
+    format: signs that they are pieces of different editions."""
+    facts = [(n, part_facts(b)) for n, b in parts]
+    out = []
+    for what in facts[0][1]:
+        known = [(n, f[what]) for n, f in facts if f[what]]
+        odd = next(((n, v) for n, v in known[1:] if not same_fact(what, known[0][1], v)), None)
+        if odd:
+            first, other = show_fact(what, known[0][1]), show_fact(what, odd[1])
+            out.append(f"{what} {first} in part {known[0][0]}, {other} in part {odd[0]}")
+    return out
+
+
+def find_splits(books: list[LibBook], root: Path, force: bool = False) -> list[Split]:
+    """Books split across sibling folders; marks each part with a 'split' problem.
+
+    Parts that seem to be of different editions aren't merged unless force."""
     by_parent: dict[tuple[Path, str], list[tuple[int, str, LibBook]]] = {}
     for b in books:
         if b.depth < 1:
@@ -70,11 +115,19 @@ def find_splits(books: list[LibBook], root: Path) -> list[Split]:
         members.sort(key=lambda x: x[0])
         base = next((bs for _, bs, _ in members if bs), "")
         # Parts in their own folder ("Title/part 1") merge into that folder;
-        # parts loose in an author folder ("Author/Title [01]") into Author/Title.
-        in_book = not base or len(parent.relative_to(root).parts) >= 2
+        # parts loose in an author folder ("Author/Title [01]") into Author/Title,
+        # and so do parts beside other books in a series folder
+        # ("Author/Series/Title CD1" next to "Author/Series/Other Title").
+        folders = {b.folder for _, _, b in members}
+        others = any(
+            x.is_dir() and x not in folders and holds_audio(x, recursive=True)
+            for x in parent.iterdir()
+        )
+        in_book = not base or (len(parent.relative_to(root).parts) >= 2 and not others)
         dest = parent if in_book else parent / safe_name(base)
         sp = Split(base or parent.name, parent, dest, [(n, b) for n, _, b in members])
         nums = [n for n, _ in sp.parts]
+        differ = edition_differences(sp.parts)
         if nums != list(range(1, len(nums) + 1)):
             sp.blocker = f"parts {', '.join(map(str, nums))}: some seem to be missing"
         elif dest == root:
@@ -98,13 +151,24 @@ def find_splits(books: list[LibBook], root: Path) -> list[Split]:
                 )
                 + ")"
             )
+        elif differ and not force:
+            sp.blocker = (
+                "the parts may be different editions ("
+                + "; ".join(differ)
+                + "); --force merges them anyway"
+            )
         for n, b in sp.parts:
             b.problems.append(
                 (
                     "split",
                     f"part {n} of {max(nums)}"
                     + (f" -> {dest.relative_to(root)}/" if n == 1 else "")
-                    + (f"; not merged: {sp.blocker}" if sp.blocker and n == 1 else ""),
+                    + (f"; not merged: {sp.blocker}" if sp.blocker and n == 1 else "")
+                    + (
+                        f"; merging despite: {'; '.join(differ)}"
+                        if differ and force and not sp.blocker and n == 1
+                        else ""
+                    ),
                 )
             )
         splits.append(sp)
@@ -251,9 +315,8 @@ def abs_carry_over_split(srv: AbsServer, sp: Split, timeout: float = 300) -> Non
         if old.get("isMissing"):
             srv.request("DELETE", f"/api/items/{item['id']}")  # the record only
             dropped += 1
-    print(
+    say(
         f"Audiobookshelf: {title!r} took over the parts' progress ({fmt_time(pos)}"
         f"{', finished' if finished and pos else ''}) and {marks} bookmark(s); removed "
-        f"{dropped} of {sum(1 for x in sp.old_items if x)} part entries",
-        file=sys.stderr,
+        f"{dropped} of {sum(1 for x in sp.old_items if x)} part entries"
     )

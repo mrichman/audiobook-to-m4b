@@ -20,7 +20,7 @@ from ..discovery import is_audio
 from ..library.organize import sidecars_of
 from ..metadata import clean_title, split_series_title
 from ..probe import audit_probe
-from ..util import file_size, fmt_time, norm, pmap, warn
+from ..util import file_size, fmt_time, norm, pmap, say, warn
 
 if TYPE_CHECKING:
     from ..audiobookshelf import AbsServer
@@ -365,7 +365,7 @@ def drop_copy(c: Copy, books: list[LibBook], root: Path) -> None:
         siblings = [x for x in b.folder.iterdir() if x.is_file() and not is_audio(x)]
         title = next(iter(c.keys), c.files[0].stem)
         move_into([*c.files, *sidecars_of(c.files, title, siblings)], dest, b.folder)
-    print(f"  moved {c.label} to {LIBRARY_ARCHIVE}/{DUPES_DIR}/", file=sys.stderr)
+    say(f"  moved {c.label} to {LIBRARY_ARCHIVE}/{DUPES_DIR}/")
 
 
 def abs_capture_dedupe(srv: AbsServer, d: Dedupe) -> None:
@@ -383,8 +383,9 @@ def abs_capture_dedupe(srv: AbsServer, d: Dedupe) -> None:
         d.dropped_items.append(item["id"])
         p = abs_progress(srv, item["id"]) or {}
         best = d.progress or {}
-        if (p.get("isFinished"), p.get("currentTime") or 0) > (
-            best.get("isFinished"),
+        # bool(): a copy never started has no isFinished, and None > False fails.
+        if (bool(p.get("isFinished")), p.get("currentTime") or 0) > (
+            bool(best.get("isFinished")),
             best.get("currentTime") or 0,
         ):
             d.progress = p
@@ -418,10 +419,9 @@ def abs_carry_over_dedupe(srv: AbsServer, d: Dedupe, timeout: float = 120) -> No
                     if k in p
                 },
             )
-            print(
+            say(
                 f"Audiobookshelf: {name}: took over the removed copy's progress "
-                f"({fmt_time(p.get('currentTime') or 0)})",
-                file=sys.stderr,
+                f"({fmt_time(p.get('currentTime') or 0)})"
             )
         have = {
             round(x["time"])
@@ -437,10 +437,7 @@ def abs_carry_over_dedupe(srv: AbsServer, d: Dedupe, timeout: float = 120) -> No
                 )
                 added += 1
         if added:
-            print(
-                f"Audiobookshelf: {name}: added {added} bookmark(s) from the removed copy",
-                file=sys.stderr,
-            )
+            say(f"Audiobookshelf: {name}: added {added} bookmark(s) from the removed copy")
     elif d.progress or d.bookmarks:
         warn(
             f"{name}: the removed copy had progress or bookmarks, but the kept copy has no "
@@ -472,10 +469,9 @@ def run_dedupe(
         for d in plan_dedupe(groups)
         if all(f.exists() for c in (d.keep, *d.drop) for f in c.files)
     ]
-    print(
+    say(
         f"\nDedupe: {len(plans)} set(s) of copies of the very same recording; the best "
-        "copy stays (a folder of its own, then chapters, cover, one file, bitrate)",
-        file=sys.stderr,
+        "copy stays (a folder of its own, then chapters, cover, one file, bitrate)"
     )
     done = []
     for n, d in enumerate(plans, 1):
@@ -490,9 +486,8 @@ def run_dedupe(
             drop_copy(c, books, root)
         done.append(d)
     if done:
-        print(
+        say(
             f"Dedupe: moved {sum(len(d.drop) for d in done)} copy(ies) to "
-            f"{library_archive(root) / DUPES_DIR}/",
-            file=sys.stderr,
+            f"{library_archive(root) / DUPES_DIR}/"
         )
     return done

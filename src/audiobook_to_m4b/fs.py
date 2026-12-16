@@ -2,13 +2,12 @@
 
 import re
 import shutil
-import sys
 from pathlib import Path
 lazy import tempfile
 lazy import time
 
 from .probe import audit_probe
-from .util import die, fmt_span, fmt_time, run
+from .util import die, fmt_span, fmt_time, run, say
 
 NETWORK_FS = {
     "smbfs",
@@ -67,7 +66,7 @@ def copy_over(partial: Path, output: Path) -> Path:
     and check the copy; returns the copy."""
     dest = output.with_name(partial.name)
     size = partial.stat().st_size
-    print(f"  copying {size / 1e6:.0f} MB to {output.parent} ...", file=sys.stderr)
+    say(f"  copying {size / 1e6:.0f} MB to {output.parent} ...")
     t0 = time.monotonic()
     try:
         shutil.copyfile(partial, dest)
@@ -86,6 +85,6 @@ def copy_over(partial: Path, output: Path) -> Path:
             f"{b['chapters']} chapters, the book {fmt_time(a['duration'])} with "
             f"{a['chapters']}: nothing was replaced"
         )
-    print(f"  copied in {fmt_span(time.monotonic() - t0)}", file=sys.stderr)
+    say(f"  copied in {fmt_span(time.monotonic() - t0)}")
     partial.unlink(missing_ok=True)
     return dest

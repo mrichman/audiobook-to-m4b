@@ -3,7 +3,6 @@
 import json
 import re
 import shutil
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,7 +11,7 @@ lazy import statistics
 lazy import tempfile
 
 from .discovery import timeline_position
-from .util import die, note, pmap, run
+from .util import die, note, pmap, run, say
 
 if TYPE_CHECKING:
     from .discovery import Track
@@ -109,10 +108,9 @@ def transcribe(wavs: list[Path], args, outdir: Path) -> list[Clip]:
         die("transcription needs OpenAI Whisper's `whisper` command (brew install openai-whisper)")
     model = args.whisper_model
     cached = Path(f"~/.cache/whisper/{model}.pt").expanduser().exists()
-    print(
+    say(
         f"Transcribing {len(wavs)} clip(s) with Whisper ({model})"
-        f"{'' if cached else ', downloading the model first'} ...",
-        file=sys.stderr,
+        f"{'' if cached else ', downloading the model first'} ..."
     )
     cmd = [
         exe,

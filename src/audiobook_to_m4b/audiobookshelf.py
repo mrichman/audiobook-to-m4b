@@ -2,7 +2,6 @@
 
 import json
 import os
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 lazy import time
@@ -13,7 +12,7 @@ lazy import urllib.request
 
 from .constants import LIBRARY_ARCHIVE
 from .net import http_get, http_json
-from .util import run, warn
+from .util import run, say, warn
 
 
 @dataclass
@@ -218,13 +217,10 @@ def abs_sync_chapters(srv: AbsServer, outputs: list[Path], timeout: float = 300)
                 continue  # not scanned yet
             del pending[path]
             if chapters_match(item["media"].get("chapters") or [], chapters):
-                print(f"Audiobookshelf: {title!r} chapters already match", file=sys.stderr)
+                say(f"Audiobookshelf: {title!r} chapters already match")
                 continue
             srv.post(f"/api/items/{item['id']}/chapters", {"chapters": chapters})
-            print(
-                f"Audiobookshelf: {title!r} chapters updated to match the file ({len(chapters)})",
-                file=sys.stderr,
-            )
+            say(f"Audiobookshelf: {title!r} chapters updated to match the file ({len(chapters)})")
         if pending and time.monotonic() > deadline:
             warn(
                 "Audiobookshelf hasn't picked up "
@@ -250,10 +246,9 @@ def abs_forget_archived(srv: AbsServer, settle: float = 20) -> None:
     for i in archived:
         srv.request("DELETE", f"/api/items/{i['id']}")
     if archived:
-        print(
+        say(
             f"Audiobookshelf: removed {len(archived)} entry(ies) for files moved to "
-            f"{LIBRARY_ARCHIVE}/",
-            file=sys.stderr,
+            f"{LIBRARY_ARCHIVE}/"
         )
 
 
@@ -278,7 +273,7 @@ def abs_scan(args, outputs: list[Path]) -> None:
     if srv is None:
         return
     if abs_step("starting a scan", srv.post, f"/api/libraries/{srv.library['id']}/scan"):
-        print(f"Audiobookshelf: scanning library {srv.library.get('name')!r}", file=sys.stderr)
+        say(f"Audiobookshelf: scanning library {srv.library.get('name')!r}")
     if args.abs_sync_chapters:
         abs_step("matching chapters", abs_sync_chapters, srv, outputs)
     abs_step("removing entries for archived files", abs_forget_archived, srv)

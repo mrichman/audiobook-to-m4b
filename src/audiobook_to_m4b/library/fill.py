@@ -3,7 +3,6 @@
 import json
 import re
 import subprocess
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -43,6 +42,7 @@ from ..util import (
     norm,
     pmap,
     run,
+    say,
     split_long_chapters,
     warn,
     without_collection,
@@ -246,7 +246,7 @@ def fill_chapters(f: Fill, region: str) -> list[tuple[float, float, str]]:
     if m and int(m.group(2)) >= 3 and int(m.group(1)) < 0.6 * int(m.group(2)):
         raise LookupError(f"only {how}: probably not the same recording; left alone")
     ends = [*starts[1:], track.duration]
-    print(f"  chapters: {len(starts)} from Audible {f.edition['asin']} ({how})", file=sys.stderr)
+    say(f"  chapters: {len(starts)} from Audible {f.edition['asin']} ({how})")
     return [(s, e, t) for s, e, t in zip(starts, ends, titles)]
 
 
@@ -403,7 +403,7 @@ def _apply_fill(f: Fill, root: Path, args) -> Path | None:
             # and authors still do (the match was title and running time).
             if not (f.cover or f.author):
                 raise
-            print(f"  chapters: not used ({e}); the cover and author still are", file=sys.stderr)
+            say(f"  chapters: not used ({e}); the cover and author still are")
     cover = None
     url = largest_image(f.edition) if f.cover else None
     if url:
@@ -412,12 +412,9 @@ def _apply_fill(f: Fill, root: Path, args) -> Path | None:
         # editions. Only a cover larger than the book's own is worth taking.
         px = image_px(cover)
         if px > f.have_px:
-            print(
-                f"  cover: {px} px from Audible {f.edition['asin']} (had {f.have_px or 'none'})",
-                file=sys.stderr,
-            )
+            say(f"  cover: {px} px from Audible {f.edition['asin']} (had {f.have_px or 'none'})")
         else:
-            print(f"  cover: Audible's is only {px} px (had {f.have_px}); kept", file=sys.stderr)
+            say(f"  cover: Audible's is only {px} px (had {f.have_px}); kept")
             cover = None
             f.cover = False  # nor sent to Audiobookshelf (jobs run in threads)
     tags = None
@@ -429,10 +426,9 @@ def _apply_fill(f: Fill, root: Path, args) -> Path | None:
             "soar": [author_sort(name)],
             "soaa": [author_sort(name)],
         }
-        print(
+        say(
             f"  author: {name} from Audible {f.edition['asin']} (was the folder's name, "
-            f"{f.collection!r})",
-            file=sys.stderr,
+            f"{f.collection!r})"
         )
     if not (chapters or cover or tags):
         return None
@@ -471,7 +467,7 @@ def abs_after_fill(srv: AbsServer, fills: list[Fill], timeout: float = 300) -> N
             try:
                 if f.cover:
                     srv.post(f"/api/items/{item['id']}/cover", {"url": largest_image(f.edition)})
-                    print(f"Audiobookshelf: {f.label}: cover updated", file=sys.stderr)
+                    say(f"Audiobookshelf: {f.label}: cover updated")
                 if f.author and f.file:
                     srv.request(
                         "PATCH",
@@ -482,7 +478,7 @@ def abs_after_fill(srv: AbsServer, fills: list[Fill], timeout: float = 300) -> N
                             }
                         },
                     )
-                    print(f"Audiobookshelf: {f.label}: author updated", file=sys.stderr)
+                    say(f"Audiobookshelf: {f.label}: author updated")
             except OSError as e:
                 warn(f"Audiobookshelf didn't take the cover or author for {f.label} ({e})")
         if pending and time.monotonic() > deadline:
@@ -559,12 +555,11 @@ def run_fill(
     fills = fill_targets(books, root, args.fill)
     if args.limit:
         fills = fills[: args.limit]
-    print(
+    say(
         f"\nFill: looking up {len(fills)} book(s) on Audible "
         f"({sum(f.chapters for f in fills)} without chapters, "
         f"{sum(f.cover for f in fills)} without a good cover, "
-        f"{sum(f.author for f in fills)} with a collection's name as author) ...",
-        file=sys.stderr,
+        f"{sum(f.author for f in fills)} with a collection's name as author) ..."
     )
 
     titles = library_titles(library or books)
@@ -611,25 +606,23 @@ def run_fill(
             if on
         ]
         n = len(f.audible["chapters"]) if f.audible and what[0] == "chapters" else 0
-        print(
+        say(
             f"  {f.book.folder.relative_to(root)}"
             + (f"/{f.file.name}" if f.file and len(f.book.files) > 1 else "")
             + f": {' and '.join(what)}"
             + (f" ({n} chapters)" if n else "")
-            + f" from {f.edition['asin']} {f.edition.get('title')!r} ({f.why})",
-            file=sys.stderr,
+            + f" from {f.edition['asin']} {f.edition.get('title')!r} ({f.why})"
         )
     if missed:
-        print(f"  not filled: {len(missed)}", file=sys.stderr)
+        say(f"  not filled: {len(missed)}")
         for f in missed if args.dry_run else missed[:10]:
-            print(
+            say(
                 f"    {f.book.folder.relative_to(root)}"
                 + (f"/{f.file.name}" if f.file and len(f.book.files) > 1 else "")
-                + f": {f.why}",
-                file=sys.stderr,
+                + f": {f.why}"
             )
         if not args.dry_run and len(missed) > 10:
-            print(f"    ... and {len(missed) - 10} more (-n lists them all)", file=sys.stderr)
+            say(f"    ... and {len(missed) - 10} more (-n lists them all)")
     if args.dry_run or not found:
         return [], []
     jobs = [
@@ -646,6 +639,6 @@ def run_fill(
     ]
     written, fails = run_jobs(jobs, args, root)
     done = [f for f in found if (f.file or f.book.folder / "cover.jpg") in written]
-    print(f"\nFill: {len(done)} book(s) filled, {len(fails)} failed", file=sys.stderr)
+    say(f"\nFill: {len(done)} book(s) filled, {len(fails)} failed", always=bool(done or fails))
     print_failures(fails)
     return done, [n for n, _ in fails]

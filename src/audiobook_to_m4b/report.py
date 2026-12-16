@@ -2,14 +2,13 @@
 
 import json
 import re
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 lazy import statistics
 lazy import tempfile
 lazy from concurrent.futures import ThreadPoolExecutor
 
-from .util import BookError, fmt_time, image_size, pmap, run
+from .util import BookError, fmt_time, image_size, pmap, run, say
 
 if TYPE_CHECKING:
     from .discovery import Track
@@ -111,7 +110,7 @@ def write_concat(tracks: list[Track], durations: list[float], path: Path) -> Pat
 
 
 def quality_report(plan: BookPlan) -> list[str]:
-    print("Checking the source audio for the quality report ...", file=sys.stderr)
+    say("Checking the source audio for the quality report ...")
     lines: list[str] = []
     tracks = plan.tracks
     with tempfile.TemporaryDirectory(prefix="m4b-report-") as tmp, ThreadPoolExecutor(3) as pool:

@@ -25,7 +25,7 @@ from .encode import stop_encodes
 from .fs import builds_locally
 from .net import http_get
 from .routing import ROUTE
-from .util import BookError, Traced, fmt_span, fmt_time, safe_name, warn
+from .util import BookError, Traced, fmt_span, fmt_time, safe_name, say, warn
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -168,18 +168,14 @@ def run_jobs(
             j for j in jobs if j.key in failures and failures[j.key].get("mtime", 0) >= j.mtime
         ]
         if before:
-            print(
+            say(
                 f"\nSkipping {len(before)} book(s) that failed before and haven't changed "
-                "since (--retry-failed tries them again):",
-                file=sys.stderr,
+                "since (--retry-failed tries them again):"
             )
             for j in before[:10]:
-                print(
-                    f"  {j.name}: {failures[j.key].get('error', '?').splitlines()[0]}",
-                    file=sys.stderr,
-                )
+                say(f"  {j.name}: {failures[j.key].get('error', '?').splitlines()[0]}")
             if len(before) > 10:
-                print(f"  ... and {len(before) - 10} more; see {failures_file()}", file=sys.stderr)
+                say(f"  ... and {len(before) - 10} more; see {failures_file()}")
             jobs = [j for j in jobs if j not in before]
     n = max(1, min(args.jobs, len(jobs) or 1))
     routing.builds_at_once = n
@@ -189,10 +185,7 @@ def run_jobs(
     if n > 1:
         logs = STATE_DIR.expanduser() / "logs" / time.strftime("%Y%m%d-%H%M%S")
         logs.mkdir(parents=True, exist_ok=True)
-        print(
-            f"\nBuilding {len(jobs)} book(s), {n} at a time; each book's output goes to {logs}/",
-            file=sys.stderr,
-        )
+        say(f"\nBuilding {len(jobs)} book(s), {n} at a time; each book's output goes to {logs}/")
 
     lock = threading.Lock()
     reserved: dict[int, int] = {}  # device -> bytes promised to running builds
@@ -307,7 +300,7 @@ def run_jobs(
             if msg := short_of(j):
                 report(i, j, time.monotonic(), None, msg, lasting=False)
                 continue
-            print(f"\n=== [{i}/{len(jobs)}] {j.name}", file=sys.stderr)
+            say(f"\n=== [{i}/{len(jobs)}] {j.name}")
             started = time.monotonic()
             try:
                 out = run_one(i, j)
@@ -335,10 +328,9 @@ def run_jobs(
                 pending_jobs.remove(j)
                 reserve(j, +1)
                 running[pool.submit(run_one, i, j)] = (j, (i, time.monotonic()))
-                print(
+                say(
                     f"started: {j.name}"
-                    + (f" ({fmt_time(j.seconds)} of audio)" if j.seconds else ""),
-                    file=sys.stderr,
+                    + (f" ({fmt_time(j.seconds)} of audio)" if j.seconds else "")
                 )
             finished, _ = wait(list(running), timeout=60, return_when=FIRST_COMPLETED)
             for fut in finished:
@@ -352,13 +344,12 @@ def run_jobs(
                     report(i, j, started, None, f"{type(e).__name__}: {e}")
             if not finished and time.monotonic() - last_beat >= 600:
                 last_beat = time.monotonic()
-                print(
+                say(
                     "  still building: "
                     + ", ".join(
                         f"{j.name} ({fmt_span(time.monotonic() - st)})"
                         for j, (_, st) in running.values()
-                    ),
-                    file=sys.stderr,
+                    )
                 )
     except KeyboardInterrupt:
         stopping.set()
@@ -370,12 +361,19 @@ def run_jobs(
     return written, failed
 
 
-def notify(args, title: str, message: str) -> None:
+def notify(
+    args, what: str, written: list[Path], failed: list[tuple[str, str]], started: float
+) -> None:
     """Tell --notify how a run went: POST to a URL (ntfy-style), or run a command
-    with the title and message as its last two arguments."""
+    with the title and message as its last two arguments. --notify-on says
+    when: change (a book written or failed), failure, or always."""
     target = getattr(args, "notify", None)
     if not target or args.dry_run:
         return
+    on = getattr(args, "notify_on", "change")
+    if (on == "failure" and not failed) or (on != "always" and not (written or failed)):
+        return
+    title, message = run_summary(what, written, failed, started)
     try:
         if re.match(r"https?://", target):
             truststore.inject_into_ssl()

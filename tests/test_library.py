@@ -291,3 +291,17 @@ def test_audit_collection_folder_and_title_junk(run_main, tmp_path, make_tone, c
     assert "Title tag carries a number" in text and "better 'Kenobi'" in text
     # Real authors in a collection folder aren't "the wrong author".
     assert "Author tag doesn't name the author folder" not in text
+
+
+def test_fix_leaves_loose_files_for_organize(run_main, tmp_path, make_tone, ffprobe):
+    """Loose MP3s would be named after the folder they're in: organized first."""
+    root = tmp_path / "Audiobooks"
+    (root / "Cy Moor").mkdir(parents=True)
+    tagged(make_tone, root / "Stray.mp3", title="Stray", artist="Nobody")
+    tagged(make_tone, root / "Cy Moor" / "Road.mp3", title="Road", artist="Cy Moor")
+    assert run_main(str(root), "--audit", "--fix", "all") == 0
+    assert not list(root.rglob("*.m4b"))
+    assert run_main(str(root), "--audit", "--organize", "--fix", "all") == 0
+    road = root / "Cy Moor" / "Road" / "Road.m4b"
+    assert ffprobe(road)["format"]["tags"]["title"] == "Road"
+    assert not (root / "Cy Moor" / "Cy Moor.m4b").exists()

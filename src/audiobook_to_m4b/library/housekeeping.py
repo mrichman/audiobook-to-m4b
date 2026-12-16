@@ -14,7 +14,7 @@ from ..archive import library_archive, move_into, prepare_archive, remove_empty_
 from ..constants import IMAGE_EXTS, MP4_EXTS
 from ..discovery import is_audio, skip_dir
 from ..probe import audit_probe
-from ..util import fmt_time, norm, pmap
+from ..util import fmt_time, norm, pmap, say
 
 if TYPE_CHECKING:
     from ..library.audit import LibBook
@@ -257,18 +257,14 @@ def clean_library(hk: Housekeeping, books: list[LibBook], root: Path, args) -> l
     bin_ = archive / CLEAN_DIR
     sources = [b for b in books if b.leftovers]
     total = len(hk.empty) + len(hk.junk) + len(hk.partials) + sum(len(b.leftovers) for b in sources)
-    print(
+    say(
         f"\nClean: {len(hk.empty)} folder(s) without audio, {len(hk.junk)} leftover "
         f"file(s), {len(hk.partials)} unfinished build(s), and the old sources of "
-        f"{len(sources)} book(s) to {archive}/",
-        file=sys.stderr,
+        f"{len(sources)} book(s) to {archive}/"
     )
     if args.dry_run or not total:
         for b in sources:
-            print(
-                f"  would archive {len(b.leftovers)} file(s) from {b.folder.relative_to(root)}",
-                file=sys.stderr,
-            )
+            say(f"  would archive {len(b.leftovers)} file(s) from {b.folder.relative_to(root)}")
         return []
     problems: list[str] = []
     for d in hk.empty:
@@ -292,11 +288,9 @@ def clean_library(hk: Housekeeping, books: list[LibBook], root: Path, args) -> l
         move_into(b.leftovers, archive / b.folder.relative_to(root), b.folder)
         remove_empty_dirs(b.folder)
         changed.append(b.folder)
-        print(
-            f"  archived {len(b.leftovers)} source file(s) from {b.folder.relative_to(root)}",
-            file=sys.stderr,
-        )
-    print(
+        say(f"  archived {len(b.leftovers)} source file(s) from {b.folder.relative_to(root)}")
+    # What couldn't be moved shows even with --quiet.
+    (print if problems else say)(
         f"  moved {total - len(problems)} item(s)"
         + (f"; {len(problems)} couldn't be moved:" if problems else ""),
         file=sys.stderr,

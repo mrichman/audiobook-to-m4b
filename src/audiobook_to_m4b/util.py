@@ -46,8 +46,18 @@ def die(msg: str) -> NoReturn:
     raise BookError(msg)
 
 
+# --quiet: only warnings, errors and what was done; nothing when nothing was.
+quiet = False
+
+
+def say(*args, always: bool = False, **kw) -> None:
+    """Print progress to stderr, unless --quiet (always: print anyway)."""
+    if always or not quiet:
+        print(*args, file=sys.stderr, **kw)
+
+
 def note(msg: str) -> None:
-    print(f"note: {msg}", file=sys.stderr)
+    say(f"note: {msg}")
 
 
 def warn(msg: str) -> None:

@@ -2,7 +2,6 @@
 
 import os
 import re
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -13,7 +12,7 @@ from ..audiobookshelf import abs_item_for, abs_progress
 from ..discovery import is_audio
 from ..library.splits import holds_audio
 from ..metadata import clean_title
-from ..util import fmt_time, norm, safe_name, warn
+from ..util import fmt_time, norm, safe_name, say, warn
 
 if TYPE_CHECKING:
     from ..audiobookshelf import AbsServer
@@ -144,7 +143,7 @@ def do_moves(moves: list[Move]) -> None:
             f.rename(target)
         remove_empty_dirs(mv.base)
         mv.files = [mv.dest / f.relative_to(mv.base) for f in mv.files]
-        print(f"  moved {mv.title!r} to {mv.dest}", file=sys.stderr)
+        say(f"  moved {mv.title!r} to {mv.dest}")
 
 
 def abs_capture(srv: AbsServer, moves: list[Move]) -> None:
@@ -176,10 +175,7 @@ def abs_carry_over(srv: AbsServer, moves: list[Move], timeout: float = 300) -> N
             assert mv.old_item is not None  # pending holds only these
             old_id = mv.old_item["id"]
             if new["id"] == old_id:
-                print(
-                    f"Audiobookshelf: {mv.title!r} kept its entry (progress unchanged)",
-                    file=sys.stderr,
-                )
+                say(f"Audiobookshelf: {mv.title!r} kept its entry (progress unchanged)")
                 continue
             p = mv.progress or {}
             if p.get("currentTime") or p.get("isFinished"):
@@ -217,14 +213,13 @@ def abs_carry_over(srv: AbsServer, moves: list[Move], timeout: float = 300) -> N
                 else f"carried over progress ({fmt_time(p.get('currentTime') or 0)}) and "
                 f"{len(mv.bookmarks)} bookmark(s)"
             )
-            print(
+            say(
                 f"Audiobookshelf: {mv.title!r} {what}"
                 + (
                     "; removed the old entry"
                     if removed
                     else "; the old entry is still there, check it"
-                ),
-                file=sys.stderr,
+                )
             )
         if pending and time.monotonic() > deadline:
             warn(

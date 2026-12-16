@@ -1,13 +1,12 @@
 """Checking a finished build before it replaces anything."""
 
 import json
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .constants import APPLE_PLAYABLE
 from .metadata import read_mp4_extras
-from .util import fmt_time, pmap, run
+from .util import fmt_time, pmap, run, say
 
 if TYPE_CHECKING:
     from .plan import BookPlan
@@ -37,7 +36,7 @@ def verify_output(
     path: Path, plan: BookPlan, concat: Path, cover_used: bool, normalized: bool
 ) -> tuple[list[str], list[str], str | None]:
     """Problems that block the file, warnings, and a note on losslessness."""
-    print("Checking the new file ...", file=sys.stderr)
+    say("Checking the new file ...")
     out = run(
         [
             "ffprobe",

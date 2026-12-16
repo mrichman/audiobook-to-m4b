@@ -2,7 +2,6 @@
 
 import os
 import re
-import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +23,7 @@ from ..util import (
     natural_key,
     norm,
     pmap,
+    say,
 )
 
 if TYPE_CHECKING:
@@ -65,9 +65,15 @@ class LibBook:
     def fixable(self, mode: str = "playback") -> bool:
         """playback: fix only what won't play; all: also merge separate files."""
         codes = ("mp3-in-mp4", "codec") + (("separate",) if mode == "all" else ())
+        # Loose in an author folder or the library's top: only a single .m4b
+        # is converted where it is; anything else would be named after the
+        # folder ("Author.m4b"), so --organize moves it into a folder first.
+        in_place = len(self.files) == 1 and self.files[0].suffix.lower() in MP4_EXTS
         # A part of a split book is merged with the others instead (--fix all).
-        return self.has(*codes) and not self.has(
-            "several-books", "mixed", "unreadable", "damaged", "split", "nested"
+        return (
+            self.has(*codes)
+            and not self.has("several-books", "mixed", "unreadable", "damaged", "split", "nested")
+            and (in_place or not self.has("loose", "root"))
         )
 
     @property
@@ -410,7 +416,7 @@ def check_metadata(b: LibBook, root: Path) -> None:
 
 
 def audit_library(root: Path) -> list[LibBook]:
-    print(f"Reading the library at {root} ...", file=sys.stderr)
+    say(f"Reading the library at {root} ...")
     units, images = library_folders(root)
     books = [LibBook(d, files, len(d.relative_to(root).parts)) for d, files in units.items()]
     # Probe every container file, and the first of each folder of loose files
@@ -421,7 +427,7 @@ def audit_library(root: Path) -> list[LibBook]:
         targets += [f for f in b.files if f.suffix.lower() in MP4_EXTS]
         targets += others if b.depth <= 1 else others[:1]
     covers = {b.folder: find_cover_in(images.get(b.folder, [])) for b in books}
-    print(f"Checking {len(targets)} file(s) in {len(books)} book folder(s) ...", file=sys.stderr)
+    say(f"Checking {len(targets)} file(s) in {len(books)} book folder(s) ...")
     probed = dict(zip(targets, pmap(audit_probe, targets)))
     sized = dict(
         zip([c for c in covers.values() if c], pmap(image_size, [c for c in covers.values() if c]))

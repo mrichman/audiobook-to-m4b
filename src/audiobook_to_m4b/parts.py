@@ -2,7 +2,6 @@
 
 import os
 import shutil
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 lazy import bisect
@@ -13,7 +12,7 @@ lazy from concurrent.futures import ThreadPoolExecutor
 from . import routing
 from .encode import LIVE_LOCK, ffmpeg_failure, run_ffmpeg
 from .routing import ROUTE
-from .util import die, fmt_span, fmt_time, run
+from .util import die, fmt_span, fmt_time, run, say
 
 if TYPE_CHECKING:
     from .plan import BookPlan
@@ -123,7 +122,7 @@ def encode_in_parts(
     cuts = [0, *(round(total * k / n / frame) * frame for k in range(1, n)), total]
     pad = PART_OVERLAP * frame if aac else 0
     delay = aac_delay(plan.audio.args, tmpd) if aac else 0
-    print(f"Encoding in {n} parts at once ...", file=sys.stderr)
+    say(f"Encoding in {n} parts at once ...")
 
     def piece(k: int) -> Path:
         a = max(0, cuts[k] - pad)
@@ -176,10 +175,9 @@ def encode_in_parts(
                 f"part {k + 1} has {adts_frames(out)} AAC frames, expected "
                 f"{(cuts[k + 1] - cuts[k]) // frame}"
             )
-        print(
+        say(
             f"  part {k + 1}/{n} ({fmt_time((cuts[k + 1] - cuts[k]) / plan.audio.sample_rate)})"
-            f" encoded in {fmt_span(time.monotonic() - started)}",
-            file=sys.stderr,
+            f" encoded in {fmt_span(time.monotonic() - started)}"
         )
         return out
 

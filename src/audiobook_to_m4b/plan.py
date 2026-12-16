@@ -2,7 +2,6 @@
 
 import os
 import re
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -11,6 +10,7 @@ lazy import statistics
 
 lazy import truststore
 
+from . import util
 from .archive import library_archive
 from .audible import apply_lookup, audnexus_chapters, largest_image, lookup_online
 from .chapters import audible_chapter_starts, embedded_chapters, silence_chapter_starts
@@ -29,7 +29,7 @@ from .gutenberg import gutenberg_titles
 from .metadata import add_sort_tags, build_metadata, clean_title, file_chapter_titles
 from .report import quality_report
 from .transcribe import listen_to_credits, narration_titles
-from .util import die, fmt_time, norm, pmap, safe_name, warn
+from .util import die, fmt_time, norm, pmap, safe_name, say, warn
 
 if TYPE_CHECKING:
     from .audible import Lookup
@@ -153,7 +153,7 @@ def plan_book(
     files = files or find_audio(d, out_arg)
     if not files:
         die(f"no audio files found in {d}")
-    print(f"Scanning {len(files)} file(s) in {d} ...", file=sys.stderr)
+    say(f"Scanning {len(files)} file(s) in {d} ...")
     tracks = pmap(load_track, files)
     videos = [t.path.name for t in tracks if t.video]
     if videos:
@@ -239,12 +239,12 @@ def plan_book(
         starts, titles = embedded_chapters(tracks, file_starts, per_file)
         notes.append("chapters from the input files' own markers")
     elif mode == "silence":
-        print("Finding chapter breaks (decoding the audio) ...", file=sys.stderr)
+        say("Finding chapter breaks (decoding the audio) ...")
         starts = silence_chapter_starts(tracks, durations, args.silence_db, args.silence_min)
         titles = [None] * len(starts)
     elif mode == "audible":
         assert audnexus is not None
-        print("Matching Audible's chapters to the audio ...", file=sys.stderr)
+        say("Matching Audible's chapters to the audio ...")
         try:
             starts, atitles, how = audible_chapter_starts(
                 audnexus, total, tracks, durations, args.audible_tolerance / 100
@@ -380,6 +380,8 @@ def plan_book(
 
 
 def print_plan(plan: BookPlan) -> None:
+    if util.quiet:
+        return
     print(f"\nOutput:   {plan.output}")
     if plan.replaces:
         print(

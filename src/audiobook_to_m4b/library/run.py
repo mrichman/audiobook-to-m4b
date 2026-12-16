@@ -8,7 +8,7 @@ lazy import time
 lazy import truststore
 
 from ..audiobookshelf import abs_connect, abs_forget_archived, abs_step, abs_sync_chapters
-from ..jobs import Job, newest_mtime, notify, print_failures, run_jobs, run_summary, space_needed
+from ..jobs import Job, newest_mtime, notify, print_failures, run_jobs, space_needed
 from ..library.audit import PROBLEMS, LibBook, audit_library, classify, library_folders, print_audit
 from ..library.duplicates import abs_carry_over_dedupe, find_duplicates, run_dedupe
 from ..library.fill import abs_after_fill, run_fill
@@ -17,7 +17,7 @@ from ..library.housekeeping import clean_library, housekeeping
 from ..library.organize import abs_capture, abs_carry_over, do_moves, plan_moves
 from ..library.splits import abs_capture_split, abs_carry_over_split, find_splits, merge_split
 from ..probe import audit_probe
-from ..util import BookError, note, pmap, warn
+from ..util import BookError, note, pmap, say, warn
 
 if TYPE_CHECKING:
     from ..library.duplicates import Dedupe
@@ -31,7 +31,7 @@ def run_library(root: Path, args) -> int:
     if args.only:
         want = args.only.casefold()
         books = [b for b in books if want in b.folder.relative_to(root).as_posix().casefold()]
-    splits = find_splits(books, root)
+    splits = find_splits(books, root, force=args.force)
     dupes = find_duplicates(books, root)
     hk = housekeeping(root, args.only)
     print_audit(books, root, splits, dupes, hk)
@@ -45,14 +45,11 @@ def run_library(root: Path, args) -> int:
     moves: list[Move] = []
     if args.organize:
         moves, skipped = plan_moves(books, root)
-        print(f"\nOrganize: {len(moves)} book(s) to move", file=sys.stderr)
+        say(f"\nOrganize: {len(moves)} book(s) to move")
         for mv in moves:
-            print(
-                f"  {mv.base.relative_to(root) / mv.files[0].name} -> {mv.dest.relative_to(root)}/",
-                file=sys.stderr,
-            )
+            say(f"  {mv.base.relative_to(root) / mv.files[0].name} -> {mv.dest.relative_to(root)}/")
         for msg in skipped:
-            print(f"  skipped: {msg}", file=sys.stderr)
+            say(f"  skipped: {msg}")
         if not args.dry_run and moves:
             if srv:
                 abs_capture(srv, moves)
@@ -97,36 +94,34 @@ def run_library(root: Path, args) -> int:
         ]
         if args.limit:
             merges = merges[: args.limit]
-        print(f"\nMerge: {len(merges)} split book(s) to join", file=sys.stderr)
+        say(f"\nMerge: {len(merges)} split book(s) to join")
     if args.fix:
         todo = [b for b in books if b.fixable(args.fix)]
         if args.limit:
             todo = todo[: args.limit]
-        print(f"Fix: {len(todo)} book(s) to convert", file=sys.stderr)
+        say(f"Fix: {len(todo)} book(s) to convert")
 
     if args.fix and args.dry_run:
         for n, sp in enumerate(merges, 1):
-            print(
+            say(
                 f"\n=== merge [{n}/{len(merges)}] {sp.dest.relative_to(root)}  <-  "
-                + ", ".join(b.folder.name for _, b in sp.parts),
-                file=sys.stderr,
+                + ", ".join(b.folder.name for _, b in sp.parts)
             )
             try:
                 merge_split(sp, root, args)
             except BookError as e:
                 print(f"error: {e}", file=sys.stderr)
         for n, b in enumerate(todo, 1):
-            print(f"\n=== fix [{n}/{len(todo)}] {b.folder.relative_to(root)}", file=sys.stderr)
-            print(
+            say(f"\n=== fix [{n}/{len(todo)}] {b.folder.relative_to(root)}")
+            say(
                 "  "
                 + "; ".join(
                     PROBLEMS[c].split(":")[0] + (f" ({m})" if m else "")
                     for c, m in b.problems
                     if c in ("mp3-in-mp4", "codec", "separate")
-                ),
-                file=sys.stderr,
+                )
             )
-            print(f"  -> about {b.alac_bytes / 1e9:.1f} GB as ALAC", file=sys.stderr)
+            say(f"  -> about {b.alac_bytes / 1e9:.1f} GB as ALAC")
     elif args.fix:
         started = time.monotonic()
 
@@ -168,9 +163,9 @@ def run_library(root: Path, args) -> int:
         written, fails = run_jobs(jobs, args, root)
         failed = [f"{n}: {e.splitlines()[0]}" for n, e in fails]
         merges = [sp for sp in merges if sp.output]
-        print(f"\nFix: {len(written)} written, {len(failed)} failed", file=sys.stderr)
+        say(f"\nFix: {len(written)} written, {len(failed)} failed", always=bool(written or failed))
         print_failures(fails)
-        notify(args, *run_summary("library fix", written, fails, started))
+        notify(args, "library fix", written, fails, started)
 
     fills: list[Fill] = []
     if args.fill:
@@ -189,9 +184,7 @@ def run_library(root: Path, args) -> int:
         # Each step on its own: one that fails (a request that still times out
         # after retries) doesn't stop the others.
         if abs_step("starting a scan", srv.post, f"/api/libraries/{srv.library['id']}/scan"):
-            print(
-                f"\nAudiobookshelf: scanning library {srv.library.get('name')!r}", file=sys.stderr
-            )
+            say(f"\nAudiobookshelf: scanning library {srv.library.get('name')!r}")
         if moves:
             abs_step("carrying progress over to moved books", abs_carry_over, srv, moves)
         for sp in merges:

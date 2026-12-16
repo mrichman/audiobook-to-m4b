@@ -2,7 +2,6 @@
 
 import json
 import subprocess
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 lazy import math
@@ -25,6 +24,7 @@ from .util import (
     note,
     pmap,
     run,
+    say,
     split_long_chapters,
     warn,
 )
@@ -58,7 +58,7 @@ def decode_each(plan: BookPlan, tmpd: Path) -> tuple[Path, int, list[tuple[Path,
             f"aformat=sample_rates={plan.audio.sample_rate}"
             + (f":channel_layouts={layout}" if layout else "")
         ]
-    print(f"Decoding {len(plan.tracks)} file(s) ...", file=sys.stderr)
+    say(f"Decoding {len(plan.tracks)} file(s) ...")
 
     def one(it: tuple[int, Track]) -> tuple[Path, Fraction, int, int]:
         i, t = it
@@ -168,7 +168,7 @@ def build_book(plan: BookPlan, args) -> Path:
 
         filters: list[str] = []
         if args.normalize is not None:
-            print("Measuring loudness ...", file=sys.stderr)
+            say("Measuring loudness ...")
             m = measure_loudness(concat, args.normalize)
             filters.append(
                 f"loudnorm=I={args.normalize}:TP=-1.5:LRA=11:measured_I={m['input_i']}:"
@@ -176,7 +176,7 @@ def build_book(plan: BookPlan, args) -> Path:
                 f"measured_thresh={m['input_thresh']}:offset={m['target_offset']}:"
                 "linear=true"
             )
-            print(f"  {float(m['input_i']):.1f} LUFS -> {args.normalize:g} LUFS", file=sys.stderr)
+            say(f"  {float(m['input_i']):.1f} LUFS -> {args.normalize:g} LUFS")
 
         if plan.audio.mode != "copy":
             # Number the samples from zero. Otherwise an MP3 whose decoder
@@ -241,12 +241,9 @@ def build_book(plan: BookPlan, args) -> Path:
             if audio_args[:2] == ["-c:a", "copy"]
             else "Encoding"
         )
-        print(f"{verb} (total {fmt_time(plan.total)}) ...", file=sys.stderr)
+        say(f"{verb} (total {fmt_time(plan.total)}) ...")
         if partial != beside:
-            print(
-                f"  building on this computer's disk, then copying to {output.parent}",
-                file=sys.stderr,
-            )
+            say(f"  building on this computer's disk, then copying to {output.parent}")
         try:
             return finish_build(plan, args, cmd, partial, cover, concat, decode_damage)
         except BaseException:
@@ -294,7 +291,7 @@ def finish_build(
             die(
                 "the new file failed its checks, so nothing was replaced:\n  " + "\n  ".join(errors)
             )
-        print(f"  checks passed{f'; {lossless}' if lossless else ''}", file=sys.stderr)
+        say(f"  checks passed{f'; {lossless}' if lossless else ''}")
 
     if partial.parent != output.parent:  # built on the local disk
         partial = copy_over(partial, output)
@@ -304,13 +301,13 @@ def finish_build(
             warn("not archiving the sources: that needs the checks (drop --no-verify)")
         else:
             dest = archive_sources(plan, args)
-            print(f"  moved the source files to {dest}", file=sys.stderr)
+            say(f"  moved the source files to {dest}")
     old = [p for p in plan.replaces if p.exists()]
     if old:
         dest = plan.archive_dir or library_archive(output.parent)
         move_into(old, dest, output.parent)
         remove_empty_dirs(output.parent)
-        print(f"  moved the copy it replaces to {dest}", file=sys.stderr)
+        say(f"  moved the copy it replaces to {dest}")
     partial.replace(output)
 
     info = json.loads(

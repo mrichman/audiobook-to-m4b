@@ -254,7 +254,17 @@ skipped.
 - A book written to a network share (SMB, NFS, AFP) is built on the local disk,
   checked, then copied over and checked again.
 - `--notify` posts a summary to a URL (such as an ntfy topic) or runs a command
-  at the end.
+  at the end: by default only when a book was written or failed.
+  `--notify-on failure` sends only when something failed, `--notify-on always`
+  after every run.
+- `--quiet` (`-q`) prints only warnings, errors and the books written, so a
+  scheduled run that finds nothing new prints nothing at all. Both work well
+  from cron or a NAS task scheduler:
+
+  ```sh
+  audiobook-to-m4b ~/Downloads --batch --output-dir /library --layout abs \
+    --quiet --notify https://ntfy.sh/my-topic
+  ```
 
 ### A whole library (`--audit`)
 
@@ -263,7 +273,10 @@ skipped.
 - books that won't play in Apple Books or iOS players (MP3 inside `.m4b`)
 - books made of separate files, several books sharing a folder, and books loose
   in an author folder (Audiobookshelf then treats the whole folder as one book)
-- books split across folders ("Title CD1", "Title [02]", "part 3")
+- books split across folders ("Title CD1", "Title [02]", "part 3"). Parts whose
+  tags or audio disagree (another narrator, publisher, album or sample rate)
+  may be pieces of different editions, so they aren't joined unless you add
+  `--force`.
 - damaged files, video files, books without chapters or a good cover
 - possible duplicates (the same title, or the same length and a similar title)
 - housekeeping: folders without audio, download leftovers, files from

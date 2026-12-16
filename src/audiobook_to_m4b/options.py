@@ -59,6 +59,13 @@ def build_parser() -> argparse.ArgumentParser:
         "into a shell, with its exit status and time (or set AUDIOBOOK_TO_M4B_DEBUG=1)",
     )
     g.add_argument(
+        "-q",
+        "--quiet",
+        action="store_true",
+        help="print only warnings, errors and what was done (no progress, plans or "
+        "skipped books): a scheduled --batch that finds nothing new prints nothing",
+    )
+    g.add_argument(
         "-i",
         "--interactive",
         action="store_true",
@@ -196,6 +203,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="when a --batch or --fix run ends, POST a summary to URL (e.g. an "
         "ntfy.sh topic) or run COMMAND with a title and message as its last "
         "two arguments",
+    )
+    g.add_argument(
+        "--notify-on",
+        choices=("change", "failure", "always"),
+        default="change",
+        help="when --notify sends its summary: change (default): a book was "
+        "written or failed; failure: a book failed; always: after every run",
     )
     g.add_argument(
         "--only", metavar="TEXT", help="with --audit: only books whose folder path contains TEXT"
