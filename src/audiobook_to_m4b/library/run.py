@@ -1,5 +1,6 @@
 """Running an audit and the changes asked for on a library."""
 
+import json
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -9,7 +10,16 @@ lazy import truststore
 
 from ..audiobookshelf import abs_connect, abs_forget_archived, abs_step, abs_sync_chapters
 from ..jobs import Job, newest_mtime, notify, print_failures, run_jobs, space_needed
-from ..library.audit import PROBLEMS, LibBook, audit_library, classify, library_folders, print_audit
+from ..library.audit import (
+    PROBLEMS,
+    LibBook,
+    audit_json,
+    audit_library,
+    classify,
+    library_folders,
+    print_audit,
+)
+from ..library.deep import deep_scan
 from ..library.duplicates import abs_carry_over_dedupe, find_duplicates, run_dedupe
 from ..library.fill import abs_after_fill, run_fill
 from ..library.fix import fix_book
@@ -31,10 +41,16 @@ def run_library(root: Path, args) -> int:
     if args.only:
         want = args.only.casefold()
         books = [b for b in books if want in b.folder.relative_to(root).as_posix().casefold()]
+    if args.deep:
+        deep_scan(books)  # after --only: decoding is slow
     splits = find_splits(books, root, force=args.force)
     dupes = find_duplicates(books, root)
     hk = housekeeping(root, args.only)
-    print_audit(books, root, splits, dupes, hk)
+    if args.json:
+        json.dump(audit_json(books, root, splits, dupes, hk), sys.stdout, indent=1)
+        print()
+    else:
+        print_audit(books, root, splits, dupes, hk)
     if not (args.organize or args.fix or args.clean or args.dedupe or args.fill):
         return 0
     srv = None

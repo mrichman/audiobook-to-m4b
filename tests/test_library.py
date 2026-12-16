@@ -305,3 +305,26 @@ def test_fix_leaves_loose_files_for_organize(run_main, tmp_path, make_tone, ffpr
     road = root / "Cy Moor" / "Road" / "Road.m4b"
     assert ffprobe(road)["format"]["tags"]["title"] == "Road"
     assert not (root / "Cy Moor" / "Cy Moor.m4b").exists()
+
+
+def test_audit_json(run_main, library, capsys):
+    import json
+
+    assert run_main(str(library), "--json") == 0  # --json turns on --audit
+    data = json.loads(capsys.readouterr().out)
+    assert data["library"] == str(library)
+    assert data["summary"]["books"] == 4
+    assert data["summary"]["problems"]["mp3-in-mp4"] == 3  # Saturn Run, Bo Day, Al Rey
+    assert data["summary"]["would"]["organize"] == 2
+    assert data["problems"]["loose"].startswith("Loose in an author folder")
+    saturn = next(b for b in data["books"] if b["folder"] == "John Sandford")
+    assert "mp3-in-mp4" in {p["code"] for p in saturn["problems"]}
+    assert saturn["codecs"] == ["mp3"] and saturn["files"] == 1
+    assert saturn["fixable"] == {"playback": True, "all": True}
+    assert data["housekeeping"]["junk"] == []
+
+
+def test_json_refuses_changes(run_main, library, capsys):
+    with pytest.raises(SystemExit):
+        run_main(str(library), "--json", "--fix")
+    assert "--json only reports" in capsys.readouterr().err

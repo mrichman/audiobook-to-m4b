@@ -292,7 +292,11 @@ skipped.
   tags or audio disagree (another narrator, publisher, album or sample rate)
   may be pieces of different editions, so they aren't joined unless you add
   `--force`.
-- damaged files, video files, books without chapters or a good cover
+- damaged files, video files, books without chapters or a good cover. The
+  audit only opens each file; `--deep` also decodes every file to the end,
+  finding audio that stops short of its length or frames the decoder rejects.
+  That takes a while (about 100x real time, spread over all cores), so the
+  results are remembered and a later run decodes only new or changed files.
 - possible duplicates (the same title, or the same length and a similar title)
 - housekeeping: folders without audio, download leftovers, files from
   interrupted builds, Audible files
@@ -307,6 +311,14 @@ Then, if you ask:
 | `--clean` | Moves leftovers away (never deletes). Ebooks, documents and your notes stay. |
 | `--dedupe` | Keeps the best copy of each recording and moves the rest to `_replaced/_duplicates/`, asking for each set unless `--yes`. |
 | `--fill` | Gives books without chapters Audible's chapter list, and books without a good cover Audible's 2400 px one, where Audible has the same book at the same running time. |
+
+`--json` prints the report as JSON instead (each book with its problems, split
+books, duplicates, leftovers, and what `--fix`, `--organize` and `--clean` would
+do), to track a library over time or feed a dashboard:
+
+```sh
+audiobook-to-m4b /Volumes/Audiobooks --json | jq '.summary.problems'
+```
 
 Each of these turns on `--audit`. Replaced files go to `_replaced/` in the
 library, which Audiobookshelf ignores. With `--abs-scan`, moved, merged and
@@ -397,6 +409,10 @@ quoted so you can paste it into a shell, and how it ended:
 
 Commands run side by side, so the number pairs each end with its start.
 
+**macOS.** CI tests on Linux, in the Docker image. The macOS workflow runs the
+suite on a macOS runner with Homebrew's FFmpeg every Monday, before every
+release, and on demand from the Actions tab.
+
 **Releasing.** `just release 0.2.0` sets the version in `pyproject.toml` and
 `uv.lock`, runs `just check`, commits and tags `v0.2.0`. Pushing the tag
 (`git push origin main v0.2.0`) runs the release workflow: the tests, then the
@@ -409,10 +425,6 @@ Ruff, basedpyright, Python, TOML and just extensions.
 ### Layout
 
 ```text
-**macOS.** CI tests on Linux, in the Docker image. The macOS workflow runs the
-suite on a macOS runner with Homebrew's FFmpeg every Monday, before every
-release, and on demand from the Actions tab.
-
 src/audiobook_to_m4b/
   cli.py             entry point: one book, a batch, a library or interactive mode
   options.py         command-line options and the config file

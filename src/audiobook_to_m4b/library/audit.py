@@ -6,11 +6,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
+lazy import time
 lazy import unicodedata
 
 from ..constants import APPLE_DECODES, COVER_NAMES, DISC_RE, IMAGE_EXTS, LIBRARY_ARCHIVE, MP4_EXTS
 from ..discovery import is_audio, skip_dir
-from ..library.duplicates import print_duplicates, similar_titles, title_key
+from ..library.deep import deep_scan
+from ..library.duplicates import print_duplicates, same_recordings, similar_titles, title_key
 from ..library.fix import SERIES_BOOK_RE
 from ..library.housekeeping import check_leftovers, print_housekeeping
 from ..probe import audit_probe
@@ -83,6 +85,7 @@ class LibBook:
 
 PROBLEMS = {  # code: heading, in the order the audit lists them
     "damaged": "Damaged or incomplete (e.g. a download cut short); download it again",
+    "corrupt": "Damaged audio inside files that open (found by --deep); download it again",
     "unreadable": "Can't be read from this computer (often a file name the network share "
     "mangles); skipped",
     "mp3-in-mp4": "Won't play in Apple Books or Absorb: MP3 audio inside an .m4b",
@@ -415,7 +418,7 @@ def check_metadata(b: LibBook, root: Path) -> None:
             b.problems.append(("meta-description", repr(desc)))
 
 
-def audit_library(root: Path) -> list[LibBook]:
+def audit_library(root: Path, deep: bool = False) -> list[LibBook]:
     say(f"Reading the library at {root} ...")
     units, images = library_folders(root)
     books = [LibBook(d, files, len(d.relative_to(root).parts)) for d, files in units.items()]
@@ -458,6 +461,8 @@ def audit_library(root: Path) -> list[LibBook]:
                 )
     for b in books:
         check_metadata(b, root)
+    if deep:
+        deep_scan(books)
     return books
 
 
@@ -469,6 +474,110 @@ def find_cover_in(imgs: list[Path]) -> Path | None:
             if p.stem.lower() == name:
                 return p
     return max(imgs, key=file_size)
+
+
+def would(books: list[LibBook], splits: Sequence[Split], hk: Housekeeping | None) -> dict[str, int]:
+    """What --fix, --fix all, --organize and --clean would change."""
+    mergeable = [sp for sp in splits if not sp.blocker]
+    out: dict[str, int] = {}
+    for mode in ("playback", "all"):
+        todo = [b for b in books if b.fixable(mode)]
+        if mode == "all":
+            todo += [b for sp in mergeable for _, b in sp.parts]
+        out[f"fix_{mode}"] = len(todo)
+        size = sum(b.alac_bytes - sum(map(file_size, b.files)) for b in todo)
+        out[f"fix_{mode}_extra_bytes"] = max(size, 0)
+    out["merge"] = len(mergeable)
+    out["merge_folders"] = sum(len(sp.parts) for sp in mergeable)
+    out["organize"] = sum(1 for b in books if b.needs_organizing)
+    if hk:
+        out["clean"] = (
+            len(hk.empty) + len(hk.junk) + len(hk.partials) + sum(1 for b in books if b.leftovers)
+        )
+    return out
+
+
+def audit_json(
+    books: list[LibBook],
+    root: Path,
+    splits: Sequence[Split] = (),
+    dupes: Sequence[list[Copy]] = (),
+    hk: Housekeeping | None = None,
+) -> dict:
+    """The audit as data (--json), for tracking a library over time."""
+
+    def rel(p: Path) -> str:
+        return p.relative_to(root).as_posix() or "."
+
+    def book(b: LibBook) -> dict:
+        codecs = sorted({i["codec"] for i in b.info.values() if i.get("codec")})
+        return {
+            "folder": rel(b.folder),
+            "files": len(b.files),
+            "seconds": round(b.seconds, 1),
+            "bytes": sum(map(file_size, b.files)),
+            "codecs": codecs,
+            "cover_px": b.cover_px,
+            "problems": [{"code": c, "detail": m} for c, m in b.problems],
+            "fixable": {"playback": b.fixable("playback"), "all": b.fixable("all")},
+        }
+
+    authors = {b.folder.relative_to(root).parts[0] for b in books if b.depth >= 1}
+    counts = {c: n for c in PROBLEMS if (n := sum(b.has(c) for b in books))}
+    return {
+        "library": str(root),
+        "generated": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "summary": {
+            "books": len(books),
+            "authors": len(authors),
+            "seconds": round(sum(b.seconds for b in books), 1),
+            "bytes": sum(file_size(f) for b in books for f in b.files),
+            "problems": counts,
+            "would": would(books, splits, hk),
+        },
+        "problems": dict(PROBLEMS),
+        "books": [book(b) for b in books],
+        "splits": [
+            {
+                "title": sp.base,
+                "dest": rel(sp.dest),
+                "parts": [{"part": n, "folder": rel(b.folder)} for n, b in sp.parts],
+                "blocker": sp.blocker,
+            }
+            for sp in splits
+        ],
+        "duplicates": [
+            {
+                "same_recording": bool(same_recordings(g)),
+                "copies": [
+                    {
+                        "label": c.label,
+                        "seconds": round(c.seconds, 1),
+                        "exact": c.exact,
+                        "files": len(c.files),
+                        "bytes": sum(map(file_size, c.files)),
+                    }
+                    for c in g
+                ],
+            }
+            for g in dupes
+        ],
+        "housekeeping": {
+            "empty": [rel(d) for d in hk.empty],
+            "kept": [{"folder": rel(d), "holds": what} for d, what in hk.kept],
+            "junk": [rel(p) for p in hk.junk],
+            "partials": [rel(p) for p in hk.partials],
+            "programs": [rel(p) for p in hk.programs],
+            "audible": [rel(p) for p in hk.audible],
+            "hiding": [
+                {"folder": rel(d), "ebook": e, "home": rel(home) if home else None}
+                for d, ebooks in hk.hiding
+                for e, home in ebooks
+            ],
+        }
+        if hk
+        else None,
+    }
 
 
 def print_audit(
@@ -491,25 +600,19 @@ def print_audit(
     print_duplicates(list(dupes))
     if hk:
         print_housekeeping(hk, root)
-    organize = [b for b in books if b.needs_organizing]
+    w = would(books, splits, hk)
     print()
-    mergeable = [sp for sp in splits if not sp.blocker]
     for mode, what in (("playback", "--fix"), ("all", "--fix all")):
-        todo = [b for b in books if b.fixable(mode)]
-        if mode == "all":
-            todo += [b for sp in mergeable for _, b in sp.parts]
-        size = sum(b.alac_bytes - sum(map(file_size, b.files)) for b in todo)
+        n, size = w[f"fix_{mode}"], w[f"fix_{mode}_extra_bytes"]
         merged = (
-            f" (merging {len(mergeable)} split book(s) from "
-            f"{sum(len(sp.parts) for sp in mergeable)} folders)"
-            if mode == "all" and mergeable
+            f" (merging {w['merge']} split book(s) from {w['merge_folders']} folders)"
+            if mode == "all" and w["merge"]
             else ""
         )
         print(
-            f"{what} would convert {len(todo)} book(s){merged} to ALAC .m4b in place, "
-            f"needing about {max(size, 0) / 1e9:,.0f} GB more space"
+            f"{what} would convert {n} book(s){merged} to ALAC .m4b in place, "
+            f"needing about {size / 1e9:,.0f} GB more space"
         )
-    print(f"--organize would move the books in {len(organize)} folder(s) into folders of their own")
+    print(f"--organize would move the books in {w['organize']} folder(s) into folders of their own")
     if hk:
-        n = len(hk.empty) + len(hk.junk) + len(hk.partials) + sum(1 for b in books if b.leftovers)
-        print(f"--clean would move {n} leftover item(s) to {LIBRARY_ARCHIVE}/")
+        print(f"--clean would move {w['clean']} leftover item(s) to {LIBRARY_ARCHIVE}/")

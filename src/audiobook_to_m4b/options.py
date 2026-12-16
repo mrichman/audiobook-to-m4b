@@ -214,6 +214,19 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument(
         "--only", metavar="TEXT", help="with --audit: only books whose folder path contains TEXT"
     )
+    g.add_argument(
+        "--json",
+        action="store_true",
+        help="with --audit: print the report as JSON instead of text (books, their problems, "
+        "split books, duplicates, leftovers, and what --fix/--organize/--clean would do)",
+    )
+    g.add_argument(
+        "--deep",
+        action="store_true",
+        help="with --audit: also decode every file to the end, finding damage inside files "
+        "that open (slow, about 100x real time over all cores; results are remembered in "
+        f"{STATE_DIR}/deep.json, so a later run decodes only new or changed files)",
+    )
 
     g = ap.add_argument_group("audio")
     g.add_argument(
@@ -371,8 +384,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args = ap.parse_args(argv)
     if args.batch and args.output:
         ap.error("--batch writes one file per book; use --output-dir instead of -o")
-    if args.organize or args.fix or args.clean or args.dedupe or args.fill:
+    if args.organize or args.fix or args.clean or args.dedupe or args.fill or args.deep:
         args.audit = True  # they work on a library, which the audit reads first
+    if args.json and (args.organize or args.fix or args.clean or args.dedupe or args.fill):
+        ap.error(
+            "--json only reports; run --organize, --fix, --clean, --dedupe or --fill on their own"
+        )
+    if args.json:
+        args.audit = True
     if args.audit and (args.batch or args.output or args.output_dir):
         ap.error("--audit works on the library in DIRECTORY; drop --batch/-o/--output-dir")
     if args.jobs < 1:
