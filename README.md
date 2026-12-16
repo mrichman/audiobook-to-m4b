@@ -349,6 +349,10 @@ report = true
 collection_folders = ["Star Wars", "Star Trek"]
 ```
 
+Values are checked as they would be on the command line, so a misspelled
+choice or a word where a number belongs stops the program, naming the file and
+the setting to fix. Options given on the command line override the file.
+
 The Audiobookshelf API token can be given with `--abs-token` or the `ABS_TOKEN`
 environment variable. Build logs and the record of failed books are kept in
 `~/.local/state/audiobook-to-m4b/`.

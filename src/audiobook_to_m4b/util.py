@@ -95,7 +95,11 @@ class Traced:
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess:
     with Traced(cmd) as t:
-        r = subprocess.run(cmd, check=False, capture_output=True, text=True)
+        # errors="replace": a file name the share mangled can put bytes that
+        # aren't UTF-8 into ffmpeg's messages; they mustn't stop the run.
+        r = subprocess.run(
+            cmd, check=False, capture_output=True, encoding="utf-8", errors="replace"
+        )
         t.rc = r.returncode
     return r
 

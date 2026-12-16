@@ -366,15 +366,51 @@ def load_config(path: Path, ap: argparse.ArgumentParser) -> dict:
         return {}
     with path.open("rb") as fh:
         data = tomllib.load(fh)
-    dests = {a.dest for a in ap._actions}
+    actions = {a.dest: a for a in ap._actions}
     cfg = {}
     for k, v in data.items():
         key = k.replace("-", "_")
-        if key in dests and key not in ("directory", "config"):
-            cfg[key] = v
+        if key in actions and key not in ("directory", "config", "help", "version"):
+            try:
+                cfg[key] = config_value(actions[key], v)
+            except ValueError as e:
+                ap.error(f"{path}: {k} = {v!r}: {e}")
         else:
             warn(f"{path}: unknown option {k!r} ignored")
     return cfg
+
+
+def config_value(action: argparse.Action, v):
+    """A config file value checked as the command line would check it: set
+    as defaults, the values would otherwise skip argparse's type and choices."""
+    if action.nargs == 0:  # a flag: true or false
+        if not isinstance(v, bool):
+            raise ValueError("use true or false")
+        return v
+    if action.nargs == "?" and v is True:  # "fix = true" is a bare --fix
+        return action.const
+    if isinstance(action, argparse._AppendAction):
+        return [scalar(action, x) for x in (v if isinstance(v, list) else [v])]
+    return scalar(action, v)
+
+
+def scalar(action: argparse.Action, v):
+    if isinstance(v, bool | list | dict):
+        raise ValueError("expected a single value")
+    if action.type in (int, float):
+        what = "an integer" if action.type is int else "a number"
+        try:
+            n = float(v)
+        except ValueError:
+            raise ValueError(f"not {what}") from None
+        if action.type is int and not n.is_integer():
+            raise ValueError(f"not {what}")
+        v = int(n) if action.type is int else n
+    elif action.type is None:
+        v = str(v)  # year = 1999 for --year
+    if action.choices is not None and v not in action.choices:
+        raise ValueError("choose from " + ", ".join(map(str, action.choices)))
+    return v
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

@@ -769,3 +769,48 @@ def test_title_junk_drops_a_series_and_its_number(title, clean):
 def test_title_junk_keeps_a_book_number_that_ends_the_title():
     assert title_junk("Dune - Book 1", "", "Dune") is None
     assert title_junk("Part 1", "", "Part 1") is None
+
+
+def test_run_survives_output_that_is_not_utf8():
+    import sys
+
+    from audiobook_to_m4b.util import run
+
+    r = run([sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'caf\\xe9 ok')"])
+    assert r.returncode == 0 and r.stdout == "caf\ufffd ok"
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        ('notify_on = "fail"', "notify_on = 'fail': choose from change, failure, always"),
+        ("jobs = 2.5", "jobs = 2.5: not an integer"),
+        ('min_free = "lots"', "min_free = 'lots': not a number"),
+        ('dry_run = "yes"', "dry_run = 'yes': use true or false"),
+        ("channels = 3", "channels = 3: choose from 1, 2"),
+    ],
+)
+def test_config_values_are_checked(tmp_path, capsys, line, message):
+    from audiobook_to_m4b.options import parse_args
+
+    cfg = tmp_path / "c.toml"
+    cfg.write_text(line + "\n")
+    with pytest.raises(SystemExit):
+        parse_args(["x", "--config", str(cfg)])
+    assert message in capsys.readouterr().err
+
+
+def test_config_values_are_converted(tmp_path):
+    from audiobook_to_m4b.options import parse_args
+
+    cfg = tmp_path / "c.toml"
+    cfg.write_text(
+        'fix = true\njobs = "3"\nmin_free = 5\nyear = 1999\nnotify_on = "failure"\n'
+        'collection_folders = ["Star Wars"]\n'
+    )
+    args = parse_args(["x", "--config", str(cfg)])
+    assert args.fix == "playback" and args.jobs == 3 and args.min_free == 5.0
+    assert args.year == "1999" and args.notify_on == "failure"
+    assert args.collection_folders == ["Star Wars"]
+    # The command line still wins.
+    assert parse_args(["x", "--config", str(cfg), "--jobs", "1"]).jobs == 1
