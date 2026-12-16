@@ -3,6 +3,7 @@
 import json
 import re
 import shutil
+from argparse import Namespace
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -11,7 +12,8 @@ lazy import statistics
 lazy import tempfile
 
 from .discovery import timeline_position
-from .util import die, note, pmap, run, say
+from .output import note, say
+from .util import die, pmap, run
 
 if TYPE_CHECKING:
     from .discovery import Track
@@ -31,7 +33,7 @@ class Clip:
     pauses: list[tuple[float, float]]
 
 
-def whisper_exe(args) -> str | None:
+def whisper_exe(args: Namespace) -> str | None:
     return shutil.which(args.whisper or "whisper")
 
 
@@ -101,7 +103,7 @@ def extract_clip(
     return out
 
 
-def transcribe(wavs: list[Path], args, outdir: Path) -> list[Clip]:
+def transcribe(wavs: list[Path], args: Namespace, outdir: Path) -> list[Clip]:
     """Word-timed transcripts of short clips, plus the pauses in each clip."""
     exe = whisper_exe(args)
     if not exe:
@@ -200,7 +202,9 @@ def parse_credits(text: str) -> Credits:
     return c
 
 
-def listen_to_credits(tracks: list[Track], file_starts: list[float], args) -> Credits | None:
+def listen_to_credits(
+    tracks: list[Track], file_starts: list[float], args: Namespace
+) -> Credits | None:
     if not whisper_exe(args):
         note(
             "install OpenAI Whisper (brew install openai-whisper) to match editions by "
@@ -407,7 +411,7 @@ def parse_spoken_heading(clip: Clip, *, anywhere: bool = False) -> SpokenHeading
 
 
 def narration_titles(
-    tracks: list[Track], file_starts: list[float], starts: list[float], args
+    tracks: list[Track], file_starts: list[float], starts: list[float], args: Namespace
 ) -> tuple[list[str | None], str]:
     """A title for each chapter from the heading its narrator reads."""
     with tempfile.TemporaryDirectory(prefix="m4b-narration-") as tmp:

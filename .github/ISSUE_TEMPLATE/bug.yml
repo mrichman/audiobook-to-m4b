@@ -1,0 +1,47 @@
+name: Bug report
+description: Something went wrong or came out wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: >-
+        The command, and its output with --debug added (it shows each FFmpeg
+        command). Remove anything private, such as an --abs-token.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: version
+    attributes:
+      label: audiobook-to-m4b --version
+      description: Names the Python, FFmpeg and Whisper it uses.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - uv tool install
+        - Docker image
+        - A checkout (uv run)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: The source files
+      description: >-
+        Their formats and how they're laid out (ffprobe output of one helps),
+        if the problem depends on them.

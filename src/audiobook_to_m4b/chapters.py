@@ -5,8 +5,9 @@ from typing import TYPE_CHECKING
 
 from .constants import MIN_CHAPTER
 from .metadata import has_words
+from .output import warn
 from .transcribe import detect_silence
-from .util import fmt_time, pmap, warn
+from .util import fmt_time, pmap
 
 if TYPE_CHECKING:
     from .discovery import Track

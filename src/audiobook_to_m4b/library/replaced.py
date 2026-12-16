@@ -11,6 +11,7 @@ file system's change time gives it.
 import json
 import shutil
 import sys
+from argparse import Namespace
 from dataclasses import dataclass
 from pathlib import Path
 lazy import time
@@ -20,7 +21,8 @@ from ..constants import LIBRARY_ARCHIVE
 from ..jobs import FAILED_DIR
 from ..library.duplicates import DUPES_DIR
 from ..library.housekeeping import CLEAN_DIR
-from ..util import BookError, fmt_bytes, say, warn
+from ..output import ExitCode, result, say, warn
+from ..util import BookError, fmt_bytes
 
 
 @dataclass
@@ -101,7 +103,7 @@ def prune_empty(d: Path, stop: Path) -> None:
         d = d.parent
 
 
-def run_restore(root: Path, target: str, args) -> int:
+def run_restore(root: Path, target: str, args: Namespace) -> int:
     """Put back what came from target (a path in the library, or in _replaced/)."""
     arc = library_archive(root)
     t = Path(target).expanduser()
@@ -142,7 +144,7 @@ def run_restore(root: Path, target: str, args) -> int:
                 f"{rel(a.src)} is there already (--force moves it to {LIBRARY_ARCHIVE}/ first)"
             )
             continue
-        print(
+        result(
             f"  {rel(a.dst)} -> {rel(a.src)}"
             + (f" (the one there now goes to {LIBRARY_ARCHIVE}/)" if there else "")
         )
@@ -162,13 +164,13 @@ def run_restore(root: Path, target: str, args) -> int:
     for s in skipped:
         warn(f"not restored: {s}")
     if not args.dry_run:
-        print(f"Restored {done} item(s)" + (f"; {len(skipped)} skipped" if skipped else ""))
+        result(f"Restored {done} item(s)" + (f"; {len(skipped)} skipped" if skipped else ""))
         if done and not args.abs_scan:
             say("note: Audiobookshelf picks them up at its next scan (or use --abs-scan)")
-    return 1 if skipped else 0
+    return ExitCode.FAILED if skipped else ExitCode.OK
 
 
-def run_purge(root: Path, days: float, args) -> int:
+def run_purge(root: Path, days: float, args: Namespace) -> int:
     """Delete what was archived more than days ago (asking unless --yes)."""
     arc = library_archive(root)
     cutoff = time.time() - days * 86400
@@ -184,17 +186,17 @@ def run_purge(root: Path, days: float, args) -> int:
     if len(old) > 20:
         say(f"  ... and {len(old) - 20} more")
     if args.dry_run or not old:
-        return 0
+        return ExitCode.OK
     if not args.yes:
         if not (sys.stdin.isatty() and sys.stderr.isatty()):
-            print("  skipped: not asked (no terminal); add --yes to delete them", file=sys.stderr)
-            return 0
+            say("  skipped: not asked (no terminal); add --yes to delete them", always=True)
+            return ExitCode.OK
         try:
             ans = input(f"  Delete these {len(old)} item(s) for good? [y/N] ")
         except EOFError:
             ans = ""
         if ans.strip().lower() not in ("y", "yes"):
-            return 0
+            return ExitCode.OK
     failed = []
     for a in old:
         try:
@@ -213,5 +215,5 @@ def run_purge(root: Path, days: float, args) -> int:
     tmp.replace(arc / MOVES_LOG)
     for f in failed:
         warn(f"couldn't delete {f}")
-    print(f"Purged {len(old) - len(failed)} item(s), {fmt_bytes(total)}")
-    return 1 if failed else 0
+    result(f"Purged {len(old) - len(failed)} item(s), {fmt_bytes(total)}")
+    return ExitCode.FAILED if failed else ExitCode.OK

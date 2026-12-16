@@ -11,6 +11,8 @@ from test_library import tagged
 
 from audiobook_to_m4b.archive import MOVES_LOG
 
+pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
+
 
 def codec(ffprobe, path: Path) -> str:
     return next(s for s in ffprobe(path)["streams"] if s["codec_type"] == "audio")["codec_name"]

@@ -2,6 +2,7 @@
 
 import os
 import re
+from argparse import Namespace
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -10,7 +11,7 @@ lazy import statistics
 
 lazy import truststore
 
-from . import util
+from . import output
 from .archive import library_archive
 from .audible import apply_lookup, audnexus_chapters, largest_image, lookup_online
 from .chapters import audible_chapter_starts, embedded_chapters, silence_chapter_starts
@@ -27,9 +28,10 @@ from .discovery import (
 from .encode import plan_audio
 from .gutenberg import gutenberg_titles
 from .metadata import add_sort_tags, build_metadata, clean_title, file_chapter_titles
+from .output import result, say, warn
 from .report import quality_report
 from .transcribe import listen_to_credits, narration_titles
-from .util import die, fmt_time, norm, pmap, safe_name, say, warn
+from .util import die, fmt_time, norm, pmap, safe_name
 
 if TYPE_CHECKING:
     from .audible import Lookup
@@ -102,7 +104,7 @@ def existing_copy(root: Path, title: str, author: str) -> tuple[Path, list[Path]
                 folder = here / x
                 if not title_matches(x, title, author):
                     continue
-                audio = [p for p in find_audio(folder, None)]
+                audio = list(find_audio(folder, None))
                 if not audio:
                     continue
                 mp4 = [p for p in audio if p.suffix.lower() in MP4_EXTS]
@@ -112,7 +114,7 @@ def existing_copy(root: Path, title: str, author: str) -> tuple[Path, list[Path]
 
 
 def output_for(
-    d: Path, meta: dict[str, str], extra: dict[str, str], args
+    d: Path, meta: dict[str, str], extra: dict[str, str], args: Namespace
 ) -> tuple[Path, list[Path]]:
     """Where the book goes, and the old copies it replaces there."""
     replaces: list[Path] = []
@@ -145,7 +147,7 @@ def output_for(
 
 
 def plan_book(
-    d: Path, args, files: list[Path] | None = None, cover_dir: Path | None = None
+    d: Path, args: Namespace, files: list[Path] | None = None, cover_dir: Path | None = None
 ) -> BookPlan:
     """Plan the book in folder d (its audio files, or the files given, which
     can sit elsewhere: the parts of a book split across folders)."""
@@ -226,7 +228,7 @@ def plan_book(
     titles: list[str | None]
     asin = (lk.edition.get("asin") if lk and lk.edition else None) or extra.get("asin")
     audnexus: dict | None = None
-    if mode in ("audible",) or titles_spec == "audible":
+    if mode == "audible" or titles_spec == "audible":
         if not asin:
             die("Audible chapters need the edition's ASIN: use --lookup or --asin")
         try:
@@ -306,14 +308,14 @@ def plan_book(
         elif named:
             titles = list(named)
             msg = f"chapter titles from {source}"
-            lengths = [b - a for a, b in zip(starts, starts[1:] + [total])]
+            lengths = [b - a for a, b in zip(starts, [*starts[1:], total])]
             if words and len(words) > 2:
                 r = statistics.correlation(words, lengths)
                 msg += f" (chapter lengths vs. word counts: r = {r:.3f}"
                 msg += "; low, so check that they line up)" if r < 0.9 else ")"
             notes.append(msg)
     named_titles = [t or f"Chapter {i}" for i, t in enumerate(titles, 1)]
-    ends = starts[1:] + [total]
+    ends = [*starts[1:], total]
     chapters = [(s, e, t) for s, e, t in zip(starts, ends, named_titles)]
 
     # ---- cover
@@ -380,11 +382,11 @@ def plan_book(
 
 
 def print_plan(plan: BookPlan) -> None:
-    if util.quiet:
+    if output.quiet:
         return
-    print(f"\nOutput:   {plan.output}")
+    result(f"\nOutput:   {plan.output}")
     if plan.replaces:
-        print(
+        result(
             f"Replaces: {', '.join(str(p) for p in plan.replaces[:3])}"
             + (f" and {len(plan.replaces) - 3} more" if len(plan.replaces) > 3 else "")
             + "\n          (in place, so Audiobookshelf keeps your progress; the old "
@@ -396,56 +398,56 @@ def print_plan(plan: BookPlan) -> None:
         cover_desc = f"embedded art from {plan.cover_track.name}"
     else:
         cover_desc = str(plan.cover or "none")
-    print(f"Cover:    {cover_desc}")
+    result(f"Cover:    {cover_desc}")
     if plan.credits:
-        print(f"Credits:  heard {plan.credits}")
+        result(f"Credits:  heard {plan.credits}")
     lk = plan.lookup
     if lk:
         if lk.edition:
-            print(
+            result(
                 f"Online:   Audible {lk.edition.get('asin')} ({lk.reason}); "
                 f"filled: {', '.join(plan.filled) or 'nothing new'}"
             )
             rt = lk.edition.get("runtime_length_min") or 0
             if rt and abs(rt - plan.total / 60) > max(3.0, 0.02 * rt):
-                print(
+                result(
                     f"          note: Audible lists {rt} min, your files are "
                     f"{plan.total / 60:.0f} min; check it's the same recording "
                     "(or that none of your files are missing)."
                 )
         elif lk.work:
-            print(
+            result(
                 f"Online:   title found, but not which edition ({lk.others} candidates); "
                 f"filled: {', '.join(plan.filled) or 'nothing new'}.\n"
                 "          Narrator/publisher/description need --asin; see -n --lookup "
                 "in a terminal to pick one."
             )
         else:
-            print(f"Online:   {lk.reason}")
-    print(f"Audio:    {plan.audio.summary}")
-    print(f"Length:   {fmt_time(plan.total)} in {len(plan.chapters)} chapters\n")
+            result(f"Online:   {lk.reason}")
+    result(f"Audio:    {plan.audio.summary}")
+    result(f"Length:   {fmt_time(plan.total)} in {len(plan.chapters)} chapters\n")
     shown = {
         **plan.meta,
         **{f"+{k}": v for k, v in plan.extra.items() if not k.startswith("sort_")},
     }
     for k, v in shown.items():
         v1 = v.replace("\n", " ")
-        print(f"  {k:13} {v1[:90]}{'...' if len(v1) > 90 else ''}")
+        result(f"  {k:13} {v1[:90]}{'...' if len(v1) > 90 else ''}")
     if plan.extra:
-        print("  (+ written with mutagen after muxing)")
-    print(f"  {'+sort':13} {plan.extra['sort_name']} / {plan.extra['sort_artist']}")
-    print()
+        result("  (+ written with mutagen after muxing)")
+    result(f"  {'+sort':13} {plan.extra['sort_name']} / {plan.extra['sort_artist']}")
+    result()
     for n in plan.notes:
-        print(f"  {n}")
+        result(f"  {n}")
     if plan.notes:
-        print()
+        result()
     for start, _, name in plan.chapters:
         i, within = timeline_position(plan.file_starts, start)
         where = plan.tracks[i].path.name + (f" @ {fmt_time(within)}" if within > 1 else "")
-        print(f"  {fmt_time(start):>9}  {name}   [{where}]")
-    print()
+        result(f"  {fmt_time(start):>9}  {name}   [{where}]")
+    result()
     if plan.quality:
-        print("Quality:")
+        result("Quality:")
         for line in plan.quality:
-            print(f"  {line}")
-        print()
+            result(f"  {line}")
+        result()

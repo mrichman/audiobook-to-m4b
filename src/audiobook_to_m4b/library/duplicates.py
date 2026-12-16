@@ -2,6 +2,7 @@
 
 import re
 import sys
+from argparse import Namespace
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -18,8 +19,9 @@ from ..constants import APPLE_DECODES, LIBRARY_ARCHIVE, MP4_EXTS, PART_RE
 from ..discovery import is_audio
 from ..library.organize import sidecars_of
 from ..metadata import clean_title, split_series_title
+from ..output import result, say, warn
 from ..probe import audit_probe
-from ..util import file_size, fmt_time, norm, pmap, say, warn
+from ..util import file_size, fmt_time, norm, pmap
 
 if TYPE_CHECKING:
     from ..audiobookshelf import AbsServer
@@ -58,7 +60,7 @@ def title_key(s: str, author: str = "") -> str:
         len(parts) > 1
         and author
         and (
-            norm(parts[0]) in (norm(author), norm(author.split()[-1]))
+            norm(parts[0]) in (norm(author), norm(author.rsplit(maxsplit=1)[-1]))
             or norm(author) in norm(parts[0])
         )
     ):
@@ -235,16 +237,16 @@ def print_duplicates(groups: list[list[Copy]]) -> None:
     if not groups:
         return
     same = sum(1 for g in groups if same_recordings(g))
-    print(
+    result(
         f"\nPossible duplicates (same title, or same length and a similar title): "
         f"{len(groups)}, {same} with copies of the very same recording"
     )
     for g in groups:
         pairs = same_recordings(g)
         twins = {id(c) for p in pairs for c in p}
-        print(f"  {'same recording' if pairs else 'other editions?'}:")
+        result(f"  {'same recording' if pairs else 'other editions?'}:")
         for c in g:
-            print(f"    {'=' if id(c) in twins else '-'} {describe_copy(c)}")
+            result(f"    {'=' if id(c) in twins else '-'} {describe_copy(c)}")
 
 
 # ---- dedupe: keep the best copy of each recording ---------------------------
@@ -312,16 +314,16 @@ def plan_dedupe(groups: list[list[Copy]]) -> list[Dedupe]:
     return out
 
 
-def confirm_dedupe(d: Dedupe, n: int, total: int, args) -> bool:
+def confirm_dedupe(d: Dedupe, n: int, total: int, args: Namespace) -> bool:
     """Show the plan for one set; ask unless --yes. A number keeps that copy."""
     copies = [d.keep, *d.drop]
-    print(f"\n[{n}/{total}] the very same recording:", file=sys.stderr)
+    say(f"\n[{n}/{total}] the very same recording:", always=True)
     for i, c in enumerate(copies, 1):
-        print(f"  {i}. {'keep  ' if c is d.keep else 'remove'} {describe_copy(c)}", file=sys.stderr)
+        say(f"  {i}. {'keep  ' if c is d.keep else 'remove'} {describe_copy(c)}", always=True)
     if args.yes or args.dry_run:
         return True
     if not (sys.stdin.isatty() and sys.stderr.isatty()):
-        print("  skipped: not asked (no terminal); add --yes to accept the plan", file=sys.stderr)
+        say("  skipped: not asked (no terminal); add --yes to accept the plan", always=True)
         return False
     while True:
         try:
@@ -461,7 +463,11 @@ def abs_carry_over_dedupe(srv: AbsServer, d: Dedupe, timeout: float = 120) -> No
 
 
 def run_dedupe(
-    groups: list[list[Copy]], books: list[LibBook], root: Path, args, srv: AbsServer | None
+    groups: list[list[Copy]],
+    books: list[LibBook],
+    root: Path,
+    args: Namespace,
+    srv: AbsServer | None,
 ) -> list[Dedupe]:
     plans = [
         d

@@ -9,6 +9,8 @@ import pytest
 from audiobook_to_m4b.library.audit import audit_library
 from audiobook_to_m4b.library.splits import find_splits
 
+pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
+
 
 def mp3(make_tone, out: Path, dur: float = 6, **tags: str) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)

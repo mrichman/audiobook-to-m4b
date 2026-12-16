@@ -1,7 +1,7 @@
 """Many books: every folder below a directory that holds audio (--batch)."""
 
 import os
-import sys
+from argparse import Namespace
 from pathlib import Path
 lazy import time
 
@@ -9,9 +9,10 @@ from .build import build_book
 from .constants import AUDIO_EXTS
 from .discovery import find_audio
 from .jobs import Job, newest_mtime, notify, print_failures, run_jobs, space_needed
+from .output import error, say
 from .plan import plan_book, print_plan
 from .probe import audit_probe
-from .util import BookError, natural_key, pmap, say
+from .util import BookError, natural_key, pmap
 
 
 def find_book_dirs(root: Path, skip: list[Path]) -> list[Path]:
@@ -44,7 +45,7 @@ def up_to_date(d: Path) -> bool:
     return max(p.stat().st_mtime for p in outputs) >= newest_src
 
 
-def batch_one(d: Path, args) -> Path | None:
+def batch_one(d: Path, args: Namespace) -> Path | None:
     plan = plan_book(d, args)
     if (
         args.output_dir
@@ -58,7 +59,7 @@ def batch_one(d: Path, args) -> Path | None:
     return None if args.dry_run else build_book(plan, args)
 
 
-def run_batch(root: Path, args) -> tuple[list[Path], list[tuple[str, str]]]:
+def run_batch(root: Path, args: Namespace) -> tuple[list[Path], list[tuple[str, str]]]:
     skip = [Path(x).expanduser() for x in (args.archive_sources, args.output_dir) if x]
     books = find_book_dirs(root, skip)
     if not books:
@@ -82,7 +83,7 @@ def run_batch(root: Path, args) -> tuple[list[Path], list[tuple[str, str]]]:
             try:
                 batch_one(d, args)
             except BookError as e:
-                print(f"error: {e}", file=sys.stderr)
+                error(e)
                 failed.append((name(d), str(e)))
         return [], failed
 

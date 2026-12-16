@@ -1,17 +1,58 @@
 """Command-line options and the config file that sets their defaults."""
 
 import argparse
+import platform
+import shutil
+import sys
 from pathlib import Path
+from typing import Any
 lazy import importlib.metadata
 lazy import tomllib
 
+import shtab
+
 from .audible import AUDIBLE_DOMAINS
 from .constants import CONFIG_PATH, DEFAULT_ARCHIVE, LIBRARY_ARCHIVE, STATE_DIR
-from .util import warn
+from .media import ffmpeg_release, whisper_version
+from .output import warn
+
+
+def version_report(whisper: str | None = None) -> str:
+    """--version: this program's, Python's, FFmpeg's and Whisper's versions,
+    and where each one runs from, for a bug report."""
+    lines = [
+        f"audiobook-to-m4b {importlib.metadata.version('audiobook-to-m4b')}",
+        f"Python {platform.python_version()} ({sys.executable})",
+    ]
+    lines += [f"{t}: not found on PATH" for t in ("ffmpeg", "ffprobe") if not shutil.which(t)]
+    if exe := shutil.which("ffmpeg"):
+        lines.append(f"FFmpeg {ffmpeg_release() or '(version unknown)'} ({exe})")
+    if exe := shutil.which(whisper or "whisper"):
+        lines.append(f"Whisper {whisper_version(Path(exe)) or '(version unknown)'} ({exe})")
+    else:
+        lines.append("Whisper: not found (needed for --chapter-titles narration)")
+    return "\n".join(lines)
+
+
+class VersionAction(argparse.Action):
+    def __init__(self, option_strings: list[str], dest: str = argparse.SUPPRESS, **kw: Any) -> None:
+        kw.setdefault("help", "show the versions of this program, Python, FFmpeg and Whisper")
+        super().__init__(option_strings, dest, nargs=0, default=argparse.SUPPRESS, **kw)
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        print(version_report(getattr(namespace, "whisper", None)))
+        parser.exit()
 
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
+        prog="audiobook-to-m4b",
         description="Merge audiobook files in a directory into one chapterized .m4b.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
@@ -20,17 +61,22 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         default=".",
         help="folder with the audio files (with --batch: a library of folders)",
-    )
-    ap.add_argument("--config", default=str(CONFIG_PATH), help="file with default options")
+    ).complete = shtab.DIRECTORY  # pyright: ignore[reportAttributeAccessIssue]
     ap.add_argument(
-        "--version",
-        action="version",
-        version=f"%(prog)s {importlib.metadata.version('audiobook-to-m4b')}",
+        "--config", default=str(CONFIG_PATH), help="file with default options"
+    ).complete = shtab.FILE  # pyright: ignore[reportAttributeAccessIssue]
+    ap.add_argument("--version", action=VersionAction)
+    shtab.add_argument_to(
+        ap, ["--completion"], help="print a completion script for this shell, e.g. zsh"
     )
 
     g = ap.add_argument_group("output")
-    g.add_argument("-o", "--output", help="output file (default: <dir>/<title>.m4b)")
-    g.add_argument("--output-dir", help="write books here instead of their own folders")
+    g.add_argument(
+        "-o", "--output", help="output file (default: <dir>/<title>.m4b)"
+    ).complete = shtab.FILE  # pyright: ignore[reportAttributeAccessIssue]
+    g.add_argument(
+        "--output-dir", help="write books here instead of their own folders"
+    ).complete = shtab.DIRECTORY  # pyright: ignore[reportAttributeAccessIssue]
     g.add_argument(
         "--layout",
         choices=["flat", "author-title", "abs"],
@@ -310,7 +356,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="drop '(Unabridged)' and the like from the title and file name",
     )
-    g.add_argument("-c", "--cover", help="cover image (default: image in dir, else embedded art)")
+    g.add_argument(
+        "-c", "--cover", help="cover image (default: image in dir, else embedded art)"
+    ).complete = shtab.FILE  # pyright: ignore[reportAttributeAccessIssue]
     g.add_argument(
         "--cover-source",
         choices=["auto", "local", "online"],
@@ -348,7 +396,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_false",
         help="with --lookup: don't transcribe the opening credits to identify the edition",
     )
-    g.add_argument("--whisper", help="path to the whisper command (default: on PATH)")
+    g.add_argument(
+        "--whisper", help="path to the whisper command (default: on PATH)"
+    ).complete = shtab.FILE  # pyright: ignore[reportAttributeAccessIssue]
     g.add_argument(
         "--whisper-model", default="base.en", help="Whisper model for credits and chapter titles"
     )
@@ -394,7 +444,7 @@ def load_config(path: Path, ap: argparse.ArgumentParser) -> dict:
     return cfg
 
 
-def config_value(action: argparse.Action, v):
+def config_value(action: argparse.Action, v: Any) -> Any:  # noqa: ANN401 -- any TOML value
     """A config file value checked as the command line would check it: set
     as defaults, the values would otherwise skip argparse's type and choices."""
     if action.nargs == 0:  # a flag: true or false
@@ -408,9 +458,9 @@ def config_value(action: argparse.Action, v):
     return scalar(action, v)
 
 
-def scalar(action: argparse.Action, v):
+def scalar(action: argparse.Action, v: Any) -> Any:  # noqa: ANN401 -- any TOML value
     if isinstance(v, bool | list | dict):
-        raise ValueError("expected a single value")
+        raise ValueError("expected a single value")  # noqa: TRY004 -- reported as a bad value
     if action.type in (int, float):
         what = "an integer" if action.type is int else "a number"
         try:

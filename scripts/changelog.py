@@ -13,7 +13,7 @@ from pathlib import Path
 
 CHANGELOG = Path(__file__).resolve().parent.parent / "CHANGELOG.md"
 REPO = "https://github.com/mrichman/audiobook-to-m4b"
-HEADING = re.compile(r"^## (?P<name>\S+)(?: - (?P<date>\S+))?[ \t]*$", re.M)
+HEADING = re.compile(r"^## (?P<name>\S+)(?: - (?P<date>\S+))?[ \t]*$", re.MULTILINE)
 
 
 def sections(text: str) -> list[tuple[str, int, int]]:

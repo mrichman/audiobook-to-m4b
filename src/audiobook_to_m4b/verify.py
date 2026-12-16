@@ -6,7 +6,8 @@ from typing import TYPE_CHECKING
 
 from .constants import APPLE_PLAYABLE
 from .metadata import read_mp4_extras
-from .util import fmt_time, pmap, run, say
+from .output import say
+from .util import fmt_time, pmap, run
 
 if TYPE_CHECKING:
     from .plan import BookPlan

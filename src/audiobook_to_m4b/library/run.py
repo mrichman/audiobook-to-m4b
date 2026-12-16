@@ -2,6 +2,7 @@
 
 import json
 import sys
+from argparse import Namespace
 from pathlib import Path
 from typing import TYPE_CHECKING
 lazy import time
@@ -26,8 +27,9 @@ from ..library.fix import fix_book
 from ..library.housekeeping import clean_library, housekeeping
 from ..library.organize import abs_capture, abs_carry_over, do_moves, plan_moves
 from ..library.splits import abs_capture_split, abs_carry_over_split, find_splits, merge_split
+from ..output import ExitCode, error, note, result, say, warn
 from ..probe import audit_probe
-from ..util import BookError, note, pmap, say, warn
+from ..util import BookError, pmap
 
 if TYPE_CHECKING:
     from ..library.duplicates import Dedupe
@@ -36,7 +38,7 @@ if TYPE_CHECKING:
     from ..library.splits import Split
 
 
-def run_library(root: Path, args) -> int:
+def run_library(root: Path, args: Namespace) -> int:
     books = library = audit_library(root)
     if args.only:
         want = args.only.casefold()
@@ -48,11 +50,11 @@ def run_library(root: Path, args) -> int:
     hk = housekeeping(root, args.only)
     if args.json:
         json.dump(audit_json(books, root, splits, dupes, hk), sys.stdout, indent=1)
-        print()
+        result()
     else:
         print_audit(books, root, splits, dupes, hk)
     if not (args.organize or args.fix or args.clean or args.dedupe or args.fill):
-        return 0
+        return ExitCode.OK
     srv = None
     if args.abs_scan and not args.dry_run:
         truststore.inject_into_ssl()
@@ -126,7 +128,7 @@ def run_library(root: Path, args) -> int:
             try:
                 merge_split(sp, root, args)
             except BookError as e:
-                print(f"error: {e}", file=sys.stderr)
+                error(e)
         for n, b in enumerate(todo, 1):
             say(f"\n=== fix [{n}/{len(todo)}] {b.folder.relative_to(root)}")
             say(
@@ -164,18 +166,18 @@ def run_library(root: Path, args) -> int:
                     lambda sp=sp: merge_job(sp),
                 )
             )
-        for b in todo:
-            jobs.append(
-                Job(
-                    str(b.folder.relative_to(root)),
-                    str(b.folder),
-                    b.seconds,
-                    space_needed(b.seconds, b.rate, b.channels, args),
-                    b.folder,
-                    newest_mtime(b.files),
-                    lambda b=b: fix_book(b, root, args),
-                )
+        jobs.extend(
+            Job(
+                str(b.folder.relative_to(root)),
+                str(b.folder),
+                b.seconds,
+                space_needed(b.seconds, b.rate, b.channels, args),
+                b.folder,
+                newest_mtime(b.files),
+                lambda b=b: fix_book(b, root, args),
             )
+            for b in todo
+        )
         written, fails = run_jobs(jobs, args, root)
         failed = [f"{n}: {e.splitlines()[0]}" for n, e in fails]
         merges = [sp for sp in merges if sp.output]
@@ -220,4 +222,4 @@ def run_library(root: Path, args) -> int:
             "moved or converted books keep their listening progress only if Audiobookshelf "
             "is told about them: use --abs-scan (with abs_url/abs_token set)"
         )
-    return 1 if failed else 0
+    return ExitCode.FAILED if failed else ExitCode.OK

@@ -39,7 +39,7 @@ def test_release_dates_the_unreleased_notes(changelog):
 
 def test_notes_for_a_missing_version(changelog):
     mod, _ = changelog
-    with pytest.raises(SystemExit, match="no section for 9.9.9"):
+    with pytest.raises(SystemExit, match=r"no section for 9\.9\.9"):
         mod.notes("9.9.9")
 
 

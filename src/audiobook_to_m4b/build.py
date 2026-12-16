@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from argparse import Namespace
 from pathlib import Path
 from typing import TYPE_CHECKING
 lazy import math
@@ -13,21 +14,10 @@ from .encode import extract_cover, ffmpeg_failure, mp4_cover, run_ffmpeg
 from .fs import builds_locally, copy_over
 from .metadata import write_extra_atoms
 from .net import http_get
+from .output import note, result, say, warn
 from .parts import encode_in_parts, encode_parts
 from .report import measure_loudness, write_concat
-from .util import (
-    BookError,
-    Traced,
-    die,
-    ffmeta_escape,
-    fmt_time,
-    note,
-    pmap,
-    run,
-    say,
-    split_long_chapters,
-    warn,
-)
+from .util import BookError, Traced, die, ffmeta_escape, fmt_time, pmap, run, split_long_chapters
 from .verify import verify_output
 
 if TYPE_CHECKING:
@@ -128,7 +118,7 @@ def decode_each(plan: BookPlan, tmpd: Path) -> tuple[Path, int, list[tuple[Path,
     return lst, sum(d for _, _, d, _ in done), [(p, n) for p, _, _, n in done]
 
 
-def build_book(plan: BookPlan, args) -> Path:
+def build_book(plan: BookPlan, args: Namespace) -> Path:
     output = plan.output
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="m4b-") as tmp:
@@ -254,7 +244,7 @@ def build_book(plan: BookPlan, args) -> Path:
 
 def finish_build(
     plan: BookPlan,
-    args,
+    args: Namespace,
     cmd: list[str],
     partial: Path,
     cover: Path | None,
@@ -277,7 +267,7 @@ def finish_build(
     if plan.extra:
         try:
             write_extra_atoms(partial, plan.extra)
-        except Exception as e:  # noqa: BLE001 - keep the audio even if tagging fails
+        except Exception as e:
             warn(f"couldn't write extra tags ({e})")
 
     if args.verify:
@@ -329,8 +319,8 @@ def finish_build(
         (s.get("codec_name") for s in info.get("streams", []) if s.get("codec_type") == "audio"),
         "?",
     )
-    print(f"\nWrote {output}")
-    print(
+    result(f"\nWrote {output}")
+    result(
         f"  {fmt_time(float(info['format']['duration']))}, {len(info.get('chapters', []))} "
         f"chapters, {output.stat().st_size / 1e6:.1f} MB, audio: {codec}"
     )

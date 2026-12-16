@@ -19,6 +19,10 @@ run *args:
 test *args:
     uv run pytest "$@"
 
+# Run only the tests that need no FFmpeg (under a second)
+test-fast *args:
+    uv run pytest -m "not ffmpeg" "$@"
+
 # Run the tests and report coverage: missing lines here, the full report in htmlcov/
 cov *args:
     uv run pytest --cov --cov-report=term-missing --cov-report=html "$@"
@@ -37,8 +41,12 @@ fmt:
     uv run ruff check --fix
     uv run ruff format
 
+# Audit the GitHub workflows (zizmor; set GH_TOKEN for its online checks too)
+workflows:
+    uv run zizmor .github
+
 # Everything CI runs
-check: lint typecheck test
+check: lint typecheck workflows test
 
 # Check formatting and lint before each commit (.githooks/pre-commit)
 hooks:
@@ -47,6 +55,18 @@ hooks:
 # Make a fake library and downloads folder in DIR to try the program on
 sample-library dir:
     uv run python scripts/sample_library.py "$1"
+
+# Write the man page, man/audiobook-to-m4b.1, from the options
+man:
+    uv run python scripts/manpage.py
+
+# Serve the docs site at http://localhost:8000, rebuilt as files change
+docs:
+    uv run zensical serve
+
+# Build the docs site into site/
+docs-build:
+    uv run zensical build --clean
 
 # Build the wheel and sdist into dist/
 build:

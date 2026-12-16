@@ -68,11 +68,13 @@ def test_suggested_aac_bitrate_is_at_least_the_source():
     assert suggest_aac_bitrate(0, 1, True) == 64
 
 
+@pytest.mark.ffmpeg
 def test_needs_a_terminal(run_main, book):
     assert run_main(str(book), "--interactive") == 2
     assert not list(book.glob("*.m4b"))
 
 
+@pytest.mark.ffmpeg
 def test_recommended_answers_build_the_book(run_main, answer, book):
     answer(
         "",  # task: one book (recommended)
@@ -92,12 +94,14 @@ def test_recommended_answers_build_the_book(run_main, answer, book):
     assert out.stat().st_size > 0
 
 
+@pytest.mark.ffmpeg
 def test_quit_at_the_confirmation_writes_nothing(run_main, answer, book):
     answer("", "", "n", "", "", "", "", "", "3")
     assert run_main(str(book), "-i") == 1
     assert not list(book.glob("*.m4b"))
 
 
+@pytest.mark.ffmpeg
 def test_series_title_is_suggested_when_neighbours_use_it(run_main, answer, tmp_path, make_tone):
     shelf = tmp_path / "Saga"
     d = shelf / "Space Saga 01 - The Start"
@@ -123,6 +127,7 @@ def test_series_title_is_suggested_when_neighbours_use_it(run_main, answer, tmp_
     assert tags["\xa9mvn"] == ["Space Saga"] and tags["\xa9mvi"] == [1]
 
 
+@pytest.mark.ffmpeg
 def test_change_answers_then_build(run_main, answer, book):
     answer(
         "",

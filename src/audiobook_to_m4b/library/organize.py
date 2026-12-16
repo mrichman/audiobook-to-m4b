@@ -1,6 +1,5 @@
 """Moving loose books into folders of their own (--organize)."""
 
-import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,7 +11,8 @@ from ..audiobookshelf import abs_item_for, abs_progress
 from ..discovery import is_audio
 from ..library.splits import holds_audio
 from ..metadata import clean_title
-from ..util import fmt_time, norm, safe_name, say, warn
+from ..output import say, warn
+from ..util import fmt_time, norm, safe_name
 
 if TYPE_CHECKING:
     from ..audiobookshelf import AbsServer
@@ -103,9 +103,9 @@ def plan_moves(books: list[LibBook], root: Path) -> tuple[list[Move], list[str]]
             continue
         where = b.folder.relative_to(root).as_posix() or "."
         siblings = [
-            b.folder / f
-            for f in os.listdir(b.folder)
-            if not f.startswith(".") and (b.folder / f).is_file() and not is_audio(b.folder / f)
+            f
+            for f in b.folder.iterdir()
+            if not f.name.startswith(".") and f.is_file() and not is_audio(f)
         ]
         if b.has("nested") and not b.has("loose", "root"):
             m, sk = plan_nested(b, root, siblings)

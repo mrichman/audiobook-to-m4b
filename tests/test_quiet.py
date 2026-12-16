@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
+
 
 @pytest.fixture
 def downloads(tmp_path, make_tone) -> Path:

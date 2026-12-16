@@ -2,7 +2,7 @@
 
 import os
 import re
-import sys
+from argparse import Namespace
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,8 +12,9 @@ lazy import time
 from ..archive import archive_move, library_archive, move_into, prepare_archive, remove_empty_dirs
 from ..constants import IMAGE_EXTS, MP4_EXTS
 from ..discovery import is_audio, skip_dir
+from ..output import result, say
 from ..probe import audit_probe
-from ..util import fmt_time, norm, pmap, say
+from ..util import fmt_time, norm, pmap
 
 if TYPE_CHECKING:
     from ..library.audit import LibBook
@@ -238,18 +239,20 @@ def print_housekeeping(hk: Housekeeping, root: Path) -> None:
     ]
     if not any(items for _, items in sections):
         return
-    print("\nHousekeeping:")
+    result("\nHousekeeping:")
     for heading, items in sections:
         if not items:
             continue
-        print(f"\n{heading}: {len(items)}")
+        result(f"\n{heading}: {len(items)}")
         for x in items[:25]:
-            print(f"  {x}")
+            result(f"  {x}")
         if len(items) > 25:
-            print(f"  ... and {len(items) - 25} more")
+            result(f"  ... and {len(items) - 25} more")
 
 
-def clean_library(hk: Housekeeping, books: list[LibBook], root: Path, args) -> list[Path]:
+def clean_library(
+    hk: Housekeeping, books: list[LibBook], root: Path, args: Namespace
+) -> list[Path]:
     """Move leftovers out of the library (to _replaced/, never deleted).
     Returns the book folders whose files changed (for Audiobookshelf)."""
     archive = library_archive(root)
@@ -294,5 +297,5 @@ def clean_library(hk: Housekeeping, books: list[LibBook], root: Path, args) -> l
         always=bool(problems),  # what couldn't be moved shows even with --quiet
     )
     for msg in problems[:20]:
-        print(f"    {msg}", file=sys.stderr)
+        say(f"    {msg}", always=True)
     return changed

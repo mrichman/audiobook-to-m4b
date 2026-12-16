@@ -39,7 +39,7 @@ def layout_metadata(folder: Path, root: Path, a: argparse.Namespace) -> None:
     a.series_part = a.series_part or m["n"]
 
 
-def fix_book(b: LibBook, root: Path, args) -> Path:
+def fix_book(b: LibBook, root: Path, args: argparse.Namespace) -> Path:
     """Convert a library book to one .m4b where it is, archiving the old files."""
     a = argparse.Namespace(**vars(args))
     a.output_dir = None

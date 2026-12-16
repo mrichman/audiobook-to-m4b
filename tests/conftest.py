@@ -10,6 +10,7 @@ import pytest
 
 import audiobook_to_m4b
 from audiobook_to_m4b.cli import main
+from audiobook_to_m4b.media import Probe
 
 # Every module of the package (not __main__, which would run the program).
 MODULES = [
@@ -34,6 +35,27 @@ def patch_all(monkeypatch):
             monkeypatch.setattr(mod, name, value)
 
     return patch
+
+
+MEDIA_TOOLS = {"ffmpeg", "ffprobe", "whisper"}
+
+
+@pytest.fixture(autouse=True)
+def media_tools_only_when_marked(request, monkeypatch):
+    """A test runs ffmpeg, ffprobe or whisper only if marked ffmpeg, so that
+    `pytest -m "not ffmpeg"` is the suite that needs none of them."""
+    if request.node.get_closest_marker("ffmpeg"):
+        return
+    real = subprocess.Popen
+
+    class Guarded(real):
+        def __init__(self, args, *a, **kw):
+            cmd = args if isinstance(args, str) else str(next(iter(args), ""))
+            if Path(cmd.split()[0] if cmd else "").name in MEDIA_TOOLS:
+                pytest.fail(f"runs {cmd.split()[0]}; mark the test @pytest.mark.ffmpeg")
+            super().__init__(args, *a, **kw)
+
+    monkeypatch.setattr(subprocess, "Popen", Guarded)
 
 
 @pytest.fixture(autouse=True)
@@ -92,6 +114,78 @@ def run_main(monkeypatch, tmp_path):
 
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
     return go
+
+
+@pytest.fixture
+def fake_media(patch_all):
+    """Files described rather than made: ffprobe's answers come from the
+    description (an empty file stands on disk), so tests of what's built on
+    top of it need no FFmpeg. Returns add(path, ...) -> path."""
+    described: dict[Path, dict] = {}
+
+    def add(
+        path: Path,
+        *,
+        duration: float = 60.0,
+        codec: str = "mp3",
+        rate: int = 44100,
+        channels: int = 2,
+        bit_rate: int = 64000,
+        tags: dict[str, str] | None = None,
+        chapters: list[tuple[float, float, str]] | None = None,
+        cover: int | None = None,
+    ) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+        streams: list[dict] = [
+            {
+                "index": 0,
+                "codec_type": "audio",
+                "codec_name": codec,
+                "sample_rate": str(rate),
+                "channels": channels,
+                "bit_rate": str(bit_rate),
+                "duration": str(duration),
+                "time_base": f"1/{rate}",
+            }
+        ]
+        if cover:
+            streams.append(
+                {
+                    "index": 1,
+                    "codec_type": "video",
+                    "codec_name": "mjpeg",
+                    "width": cover,
+                    "height": cover,
+                    "disposition": {"attached_pic": 1},
+                }
+            )
+        described[path.resolve()] = {
+            "format": {"duration": str(duration), "bit_rate": str(bit_rate), "tags": tags or {}},
+            "streams": streams,
+            "chapters": [
+                {"start_time": str(a), "end_time": str(b), "tags": {"title": t}}
+                for a, b, t in chapters or []
+            ],
+        }
+        return path
+
+    def probe_file(path: Path, *, errors_only: bool = False) -> Probe:
+        info = described.get(Path(path).resolve())
+        if info is None:
+            return Probe({}, ok=False, stderr=f"{path}: Invalid data found when processing input")
+        return Probe(info)
+
+    def packet_ticks(path: Path) -> int | None:
+        info = described.get(Path(path).resolve())
+        if info is None:
+            return None
+        audio = info["streams"][0]
+        return round(float(audio["duration"]) * int(audio["sample_rate"]))
+
+    patch_all("probe_file", probe_file)
+    patch_all("packet_ticks", packet_ticks)
+    return add
 
 
 def probe(path: Path) -> dict:

@@ -1,13 +1,15 @@
 """File systems: building on local disk when the output is on a network share."""
 
+import functools
 import re
 import shutil
 from pathlib import Path
 lazy import tempfile
 lazy import time
 
+from .output import say
 from .probe import audit_probe
-from .util import die, fmt_span, fmt_time, run, say
+from .util import die, fmt_span, fmt_time, run
 
 NETWORK_FS = {
     "smbfs",
@@ -22,29 +24,33 @@ NETWORK_FS = {
     "macfuse",
     "9p",
 }
-_MOUNTS: list[tuple[str, str]] | None = None
+
+
+@functools.cache
+def mounts() -> list[tuple[str, str]]:
+    """(mount point, file system type) for each mount, read once."""
+    found: list[tuple[str, str]] = []
+    try:
+        for line in Path("/proc/mounts").read_text().splitlines():  # Linux
+            f = line.split()
+            if len(f) > 2:
+                found.append((f[1].replace("\\040", " "), f[2]))
+    except OSError:
+        # macOS: "//user@nas/Audiobooks on /Volumes/Audiobooks (smbfs, nodev, ...)"
+        matches = (
+            re.match(r".* on (/.*?) \(([^,)]+)", x) for x in run(["mount"]).stdout.splitlines()
+        )
+        found += [(m[1], m[2]) for m in matches if m]
+    return found
 
 
 def fs_type(p: Path) -> str:
     """The file system type of the mount p is on ('' if unknown)."""
-    global _MOUNTS
-    if _MOUNTS is None:
-        _MOUNTS = []
-        try:
-            for line in Path("/proc/mounts").read_text().splitlines():  # Linux
-                f = line.split()
-                if len(f) > 2:
-                    _MOUNTS.append((f[1].replace("\\040", " "), f[2]))
-        except OSError:
-            # macOS: "//user@nas/Audiobooks on /Volumes/Audiobooks (smbfs, nodev, ...)"
-            for line in run(["mount"]).stdout.splitlines():
-                if m := re.match(r".* on (/.*?) \(([^,)]+)", line):
-                    _MOUNTS.append((m[1], m[2]))
     while not p.exists() and p != p.parent:
         p = p.parent
     path = str(p.resolve())
     best = ("", "")
-    for point, kind in _MOUNTS:
+    for point, kind in mounts():
         if (path == point or path.startswith(point.rstrip("/") + "/")) and len(point) > len(
             best[0]
         ):

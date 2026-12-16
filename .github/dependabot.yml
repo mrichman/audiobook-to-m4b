@@ -1,12 +1,16 @@
 # Weekly pull requests for newer GitHub Actions, Python packages (uv.lock) and
 # the Dockerfile's base images (uv, static FFmpeg, Python), and the Whisper
 # image's packages (docker/whisper-requirements.txt).
+# New releases wait a week (cooldown) before a pull request offers them, so a
+# compromised release is likelier to be caught and pulled first.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
@@ -14,6 +18,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       python:
         patterns: ["*"]
@@ -21,6 +27,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       images:
         patterns: ["*"]
@@ -28,6 +36,8 @@ updates:
     directory: /docker
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       whisper:
         patterns: ["*"]

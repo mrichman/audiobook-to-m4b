@@ -2,13 +2,14 @@
 
 import re
 import threading
+from typing import Any, TextIO
 
 ROUTE = threading.local()  # .log: the open log file of the build in this thread
 builds_at_once = 1  # set by run_jobs (--jobs); read as routing.builds_at_once
 
 
 class _RoutedBytes:
-    def __init__(self, owner: Routed):
+    def __init__(self, owner: Routed) -> None:
         self.owner = owner
 
     def write(self, b: bytes) -> int:
@@ -29,7 +30,7 @@ class Routed:
     """Stands in for sys.stdout/sys.stderr while builds run side by side: what
     a build's thread prints goes to its own log; the rest to the terminal."""
 
-    def __init__(self, real):
+    def __init__(self, real: TextIO) -> None:
         self.real = real
         self.buffer = _RoutedBytes(self)
 
@@ -43,5 +44,5 @@ class Routed:
     def isatty(self) -> bool:  # no questions from a build that writes to a log
         return getattr(ROUTE, "log", None) is None and self.real.isatty()
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 -- whatever the stream has
         return getattr(self.real, name)

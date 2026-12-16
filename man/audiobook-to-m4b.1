@@ -1,0 +1,390 @@
+.TH AUDIOBOOK\-TO\-M4B "1" "2026\-12\-16" "audiobook\-to\-m4b" "User Commands"
+.SH NAME
+audiobook\-to\-m4b \- merge audiobook files into one chapterized .m4b
+.SH SYNOPSIS
+.B audiobook\-to\-m4b
+[-h] [--config CONFIG] [--version] [--completion {bash,zsh,tcsh,fish,powershell}] [-o OUTPUT] [--output-dir OUTPUT_DIR] [--layout {flat,author-title,abs}] [--no-replace-existing] [-f] [-n] [--debug] [-q] [-i] [--batch] [--no-verify] [--report] [--archive-sources [DIR]] [--audit] [--organize] [--fix [{playback,all}]] [--clean] [--dedupe] [--yes] [--collection-folder NAME] [--fill [{both,chapters,covers}]] [--limit LIMIT] [-j JOBS] [--cores N] [--min-free GB] [--retry-failed] [--notify URL|COMMAND] [--notify-on {change,failure,always}] [--only TEXT] [--restore PATH] [--purge-replaced DAYS] [--json] [--deep] [--audio {auto,copy,alac,aac}] [--normalize [LUFS]] [-b BITRATE] [--sample-rate SAMPLE_RATE] [--channels {1,2}] [--encoder ENCODER] [--chapters {auto,title,filename,number,embedded,silence,audible}] [--silence-db SILENCE_DB] [--silence-min SILENCE_MIN] [--chapter-titles FILE|gutenberg[:ID]|audible|narration] [--title TITLE] [--author AUTHOR] [--narrator NARRATOR] [--year YEAR] [--genre GENRE] [--description DESCRIPTION] [--publisher PUBLISHER] [--series SERIES] [--series-part SERIES_PART] [--raw-title] [--clean-title] [-c COVER] [--cover-source {auto,local,online}] [-l] [--asin ASIN] [--audible-tolerance PCT] [--region {au,ca,de,es,fr,in,it,jp,uk,us}] [--no-listen] [--whisper WHISPER] [--whisper-model WHISPER_MODEL] [--abs-scan] [--no-abs-sync-chapters] [--abs-url ABS_URL] [--abs-token ABS_TOKEN] [--abs-library ABS_LIBRARY] [directory]
+.SH DESCRIPTION
+Merge audiobook files in a directory into one chapterized .m4b.
+
+.TP
+\fBdirectory\fR
+folder with the audio files (with \-\-batch: a library of folders)
+
+.SH OPTIONS
+.TP
+\fB\-\-config\fR \fI\,CONFIG\/\fR
+file with default options
+
+.TP
+\fB\-\-version\fR
+show the versions of this program, Python, FFmpeg and Whisper
+
+.TP
+\fB\-\-completion\fR \fI\,{bash,zsh,tcsh,fish,powershell}\/\fR
+print a completion script for this shell, e.g. zsh
+
+.SH OUTPUT
+.TP
+\fB\-o\fR \fI\,OUTPUT\/\fR, \fB\-\-output\fR \fI\,OUTPUT\/\fR
+output file (default: <dir>/<title>.m4b)
+
+.TP
+\fB\-\-output\-dir\fR \fI\,OUTPUT_DIR\/\fR
+write books here instead of their own folders
+
+.TP
+\fB\-\-layout\fR \fI\,{flat,author\-title,abs}\/\fR
+with \-\-output\-dir: flat; author\-title (Author/Title/); or abs
+(Author/Series/Title/)
+
+.TP
+\fB\-\-no\-replace\-existing\fR
+with \-\-output\-dir: don't look for a copy of the book already there (normally
+it's replaced in place, with \-\-force, so Audiobookshelf keeps your progress)
+
+.TP
+\fB\-f\fR, \fB\-\-force\fR
+overwrite an existing output (also converts an .m4b in place)
+
+.TP
+\fB\-n\fR, \fB\-\-dry\-run\fR
+print the plan and exit
+
+.TP
+\fB\-\-debug\fR
+show each ffmpeg, ffprobe and whisper command as it runs, ready to paste into
+a shell, with its exit status and time (or set AUDIOBOOK_TO_M4B_DEBUG=1)
+
+.TP
+\fB\-q\fR, \fB\-\-quiet\fR
+print only warnings, errors and what was done (no progress, plans or skipped
+books): a scheduled \-\-batch that finds nothing new prints nothing
+
+.TP
+\fB\-i\fR, \fB\-\-interactive\fR
+ask what to do here (one book, every book below, or a library check),
+recommend options for what's in the folder, then show the plan and the
+equivalent command and ask before doing anything
+
+.TP
+\fB\-\-batch\fR
+convert every folder under DIRECTORY that holds audio files
+
+.TP
+\fB\-\-no\-verify\fR
+skip checking the new file before it replaces anything
+
+.TP
+\fB\-\-report\fR
+report on the source audio: damaged frames, cut\-off files, loudness, runtime,
+chapter pace, cover size
+
+.TP
+\fB\-\-archive\-sources\fR \fI\,[DIR]\/\fR
+after a verified build, move the source files to DIR/<folder>
+
+.SH LIBRARY (DIRECTORY IS THE LIBRARY'S TOP FOLDER)
+.TP
+\fB\-\-audit\fR
+report books that won't play on Apple devices, aren't one .m4b, share or sit
+loose in a folder, or lack chapters or a good cover
+
+.TP
+\fB\-\-organize\fR
+(implies \-\-audit) move loose books into Author/Title folders (with \-\-abs\-scan,
+their progress and bookmarks follow them)
+
+.TP
+\fB\-\-fix\fR \fI\,[{playback,all}]\/\fR
+(implies \-\-audit) convert books that won't play on Apple devices to one ALAC
+.m4b in place (all: also merge books made of separate files, which play fine
+but take 3\-5x the space as ALAC, and join books split across folders such as
+'Title CD1'/'Title CD2'); the old files go to _replaced/ in the library
+
+.TP
+\fB\-\-clean\fR
+(implies \-\-audit) move leftovers to _replaced/ in the library (never deletes):
+folders without audio that hold only notes and images, download leftovers
+(.torrent, .nfo, .smbdelete*), files from interrupted builds, and the separate
+files an .m4b beside them was made from (when its length matches)
+
+.TP
+\fB\-\-dedupe\fR
+(implies \-\-audit) of each set of copies of the very same recording, keep the
+best (a folder of its own, chapters, cover, one file) and move the others to
+_replaced/_duplicates/, asking for each set; with \-\-abs\-scan the kept copy
+takes over their progress and bookmarks
+
+.TP
+\fB\-\-yes\fR
+with \-\-dedupe: don't ask, accept each plan
+
+.TP
+\fB\-\-collection\-folder\fR \fI\,NAME\/\fR
+a top\-level folder holding a franchise by many authors ('Star Wars'), not one
+author; repeat it, or set collection_folders = [...] in the config. Its name
+is never taken as an author: \-\-fix looks its books up on Audible (as
+\-\-lookup), \-\-fill replaces an author tag that only names it (the edition
+confirmed by running time), and the audit doesn't expect tags to name it
+
+.TP
+\fB\-\-fill\fR \fI\,[{both,chapters,covers}]\/\fR
+(implies \-\-audit) give books without chapters Audible's chapter list (placed
+on the recording's pauses) and books without a cover, or with one under 600
+px, Audible's 2400 px cover; only where Audible has the same title and author
+with the same running time (to 2%). An .m4b is rewritten without touching its
+audio (checked); a folder of separate files gets a cover.jpg. In a
+\-\-collection\-folder, an author tag that only names the folder gets the
+edition's authors
+
+.TP
+\fB\-\-limit\fR \fI\,LIMIT\/\fR
+with \-\-fix or \-\-fill: do at most this many books
+
+.TP
+\fB\-j\fR \fI\,JOBS\/\fR, \fB\-\-jobs\fR \fI\,JOBS\/\fR
+with \-\-batch or \-\-fix: build this many books at once (an encode uses about one
+CPU core); each book's output then goes to a log in ~/.local/state/audiobook\-
+to\-m4b/logs/
+
+.TP
+\fB\-\-cores\fR \fI\,N\/\fR
+CPU cores to use (default: all). A long book (an hour or more) is encoded in
+pieces on the cores \-\-jobs leaves free, then joined seamlessly; \-\-cores 1
+encodes each book in one piece
+
+.TP
+\fB\-\-min\-free\fR \fI\,GB\/\fR
+with \-\-batch or \-\-fix: don't start a book that would leave less free disk
+space than this
+
+.TP
+\fB\-\-retry\-failed\fR
+with \-\-batch or \-\-fix: try books that failed before even if their files
+haven't changed (they are listed in ~/.local/state/audiobook\-
+to\-m4b/failed.json)
+
+.TP
+\fB\-\-notify\fR \fI\,URL|COMMAND\/\fR
+when a \-\-batch or \-\-fix run ends, POST a summary to URL (e.g. an ntfy.sh
+topic) or run COMMAND with a title and message as its last two arguments
+
+.TP
+\fB\-\-notify\-on\fR \fI\,{change,failure,always}\/\fR
+when \-\-notify sends its summary: change (default): a book was written or
+failed; failure: a book failed; always: after every run
+
+.TP
+\fB\-\-only\fR \fI\,TEXT\/\fR
+with \-\-audit: only books whose folder path contains TEXT
+
+.TP
+\fB\-\-restore\fR \fI\,PATH\/\fR
+put back what \-\-fix, \-\-clean, \-\-dedupe and the rest moved to _replaced/ from
+PATH (a file or folder as it was in the library, e.g. 'Author/Title', or as it
+is in _replaced/); with \-\-force, a file there now is archived first
+
+.TP
+\fB\-\-purge\-replaced\fR \fI\,DAYS\/\fR
+delete what was moved to _replaced/ more than DAYS ago, asking first unless
+\-\-yes (failure records in _replaced/_failed/ stay)
+
+.TP
+\fB\-\-json\fR
+with \-\-audit: print the report as JSON instead of text (books, their problems,
+split books, duplicates, leftovers, and what \-\-fix/\-\-organize/\-\-clean would
+do)
+
+.TP
+\fB\-\-deep\fR
+with \-\-audit: also decode every file to the end, finding damage inside files
+that open (slow, about 100x real time over all cores; results are remembered
+in ~/.local/state/audiobook\-to\-m4b/deep.json, so a later run decodes only new
+or changed files)
+
+.SH AUDIO
+.TP
+\fB\-\-audio\fR \fI\,{auto,copy,alac,aac}\/\fR
+auto: copy AAC/ALAC inputs, encode everything else (MP3 included) to lossless
+ALAC; copy: keep the original frames, even MP3 (which won't play in Apple
+Books/iOS); alac: lossless; aac: lossy
+
+.TP
+\fB\-\-normalize\fR \fI\,[LUFS]\/\fR
+even out loudness to this target (re\-encodes; default \-18)
+
+.TP
+\fB\-b\fR \fI\,BITRATE\/\fR, \fB\-\-bitrate\fR \fI\,BITRATE\/\fR
+AAC bitrate, e.g. 64k (\-\-audio aac only)
+
+.TP
+\fB\-\-sample\-rate\fR \fI\,SAMPLE_RATE\/\fR
+output sample rate (alac/aac only)
+
+.TP
+\fB\-\-channels\fR \fI\,{1,2}\/\fR
+output channels (alac/aac)
+
+.TP
+\fB\-\-encoder\fR \fI\,ENCODER\/\fR
+ffmpeg AAC encoder (\-\-audio aac only)
+
+.SH CHAPTERS
+.TP
+\fB\-\-chapters\fR \fI\,{auto,title,filename,number,embedded,silence,audible}\/\fR
+auto: the inputs' own markers if they have them, else one per file named by
+track title or filename; title/filename/number: one per file; embedded: the
+inputs' markers; silence: split at long gaps; audible: the Audible edition's
+list, snapped to pauses
+
+.TP
+\fB\-\-silence\-db\fR \fI\,SILENCE_DB\/\fR
+\-\-chapters silence: level counted as silence, in dB
+
+.TP
+\fB\-\-silence\-min\fR \fI\,SILENCE_MIN\/\fR
+\-\-chapters silence: shortest gap that marks a chapter, in seconds
+
+.TP
+\fB\-\-chapter\-titles\fR \fI\,FILE|gutenberg[:ID]|audible|narration\/\fR
+titles from a file (one per line), Project Gutenberg's text, the Audible
+edition, or the narrator reading each heading (Whisper). Used only if the
+count matches
+
+.SH METADATA
+.TP
+\fB\-\-title\fR \fI\,TITLE\/\fR
+
+.TP
+\fB\-\-author\fR \fI\,AUTHOR\/\fR
+
+.TP
+\fB\-\-narrator\fR \fI\,NARRATOR\/\fR
+
+.TP
+\fB\-\-year\fR \fI\,YEAR\/\fR
+
+.TP
+\fB\-\-genre\fR \fI\,GENRE\/\fR
+
+.TP
+\fB\-\-description\fR \fI\,DESCRIPTION\/\fR
+
+.TP
+\fB\-\-publisher\fR \fI\,PUBLISHER\/\fR
+
+.TP
+\fB\-\-series\fR \fI\,SERIES\/\fR
+series name (default: from tags or a 'Series: X #N' comment)
+
+.TP
+\fB\-\-series\-part\fR \fI\,SERIES_PART\/\fR
+number within the series
+
+.TP
+\fB\-\-raw\-title\fR
+keep the title as tagged: don't move a leading series and number ('The
+Stormlight Archive [04] Rhythm Of War') into the series tags
+
+.TP
+\fB\-\-clean\-title\fR
+drop '(Unabridged)' and the like from the title and file name
+
+.TP
+\fB\-c\fR \fI\,COVER\/\fR, \fB\-\-cover\fR \fI\,COVER\/\fR
+cover image (default: image in dir, else embedded art)
+
+.TP
+\fB\-\-cover\-source\fR \fI\,{auto,local,online}\/\fR
+auto: local cover, else Audible's; online: Audible's 2400 px cover when the
+edition is confirmed; local: never download one
+
+.SH ONLINE
+.TP
+\fB\-l\fR, \fB\-\-lookup\fR
+fill missing metadata from Audible's catalog (sends the title and author to
+Audible)
+
+.TP
+\fB\-\-asin\fR \fI\,ASIN\/\fR
+use this Audible edition's metadata (implies \-\-lookup)
+
+.TP
+\fB\-\-audible\-tolerance\fR \fI\,PCT\/\fR
+\-\-chapters audible: how far, in percent, the recording's length may differ
+from Audible's, as when a rip plays at another speed (default 3)
+
+.TP
+\fB\-\-region\fR \fI\,{au,ca,de,es,fr,in,it,jp,uk,us}\/\fR
+Audible marketplace to search
+
+.TP
+\fB\-\-no\-listen\fR
+with \-\-lookup: don't transcribe the opening credits to identify the edition
+
+.TP
+\fB\-\-whisper\fR \fI\,WHISPER\/\fR
+path to the whisper command (default: on PATH)
+
+.TP
+\fB\-\-whisper\-model\fR \fI\,WHISPER_MODEL\/\fR
+Whisper model for credits and chapter titles
+
+.SH AUDIOBOOKSHELF
+.TP
+\fB\-\-abs\-scan\fR
+ask Audiobookshelf to rescan after writing, then set the new books' chapters
+there to match the files
+
+.TP
+\fB\-\-no\-abs\-sync\-chapters\fR
+with \-\-abs\-scan: leave Audiobookshelf's stored chapters alone
+
+.TP
+\fB\-\-abs\-url\fR \fI\,ABS_URL\/\fR
+Audiobookshelf server URL
+
+.TP
+\fB\-\-abs\-token\fR \fI\,ABS_TOKEN\/\fR
+API token (or set ABS_TOKEN)
+
+.TP
+\fB\-\-abs\-library\fR \fI\,ABS_LIBRARY\/\fR
+library name or ID (default: the one the output is in, or the only one)
+.SH EXIT STATUS
+.TP
+.B 0
+Done; with \-\-batch or \-\-audit, every book was.
+.TP
+.B 1
+Something couldn't be done: a book or item failed (the others were still
+done), or ffmpeg or ffprobe is missing.
+.TP
+.B 2
+Bad options or config file values, or the folder doesn't exist.
+.TP
+.B 130
+Interrupted (Ctrl\-C or SIGTERM); partial files are removed.
+.SH ENVIRONMENT
+.TP
+.B ABS_TOKEN
+The Audiobookshelf API token, if \-\-abs\-token isn't given.
+.TP
+.B AUDIOBOOK_TO_M4B_DEBUG
+Set to anything to show each external command, as \-\-debug does.
+.SH FILES
+.TP
+.I ~/.config/audiobook\-to\-m4b.toml
+Defaults for any option, by its long name with underscores
+(output_dir = "~/Audiobooks"); options on the command line override them.
+\-\-config names another file.
+.TP
+.I ~/.local/state/audiobook\-to\-m4b/
+Build logs, the record of failed books, and the Audible lookup and
+\-\-deep caches.
+.SH SEE ALSO
+.BR ffmpeg (1),
+.BR ffprobe (1)
+.PP
+https://github.com/mrichman/audiobook\-to\-m4b

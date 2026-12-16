@@ -1,0 +1,41 @@
+# Contributing
+
+Bug reports, fixes and new features are welcome. For anything larger than a
+small fix, open an issue first so we can agree on the approach;
+[BACKLOG.md](BACKLOG.md) lists what's planned.
+
+## Set up
+
+You need [uv](https://docs.astral.sh/uv/), FFmpeg 9.1 or newer, and
+optionally [just](https://github.com/casey/just).
+
+```sh
+git clone https://github.com/mrichman/audiobook-to-m4b
+cd audiobook-to-m4b
+uv sync          # .venv with the package and the dev tools
+just hooks       # lint and format check before each commit
+```
+
+`just` lists the other recipes. The README's
+[Development](README.md#development) section explains the layout of the code.
+
+## Before you open a pull request
+
+- `just check` passes: ruff, basedpyright, zizmor on the workflows, and the
+  tests. `just test-fast` runs the tests that need no FFmpeg in under a second.
+- New behavior has a test. Tests that run FFmpeg are marked
+  `@pytest.mark.ffmpeg` (the suite fails one that isn't); logic that only
+  reads what ffprobe says can use the `fake_media` fixture and stay fast.
+- A change users would notice has a line under "Unreleased" in
+  [CHANGELOG.md](CHANGELOG.md).
+- A new or changed option: run `just man` to update the man page.
+- The README says how to use anything new; it's also the docs site.
+
+Commit messages: a short subject in the imperative ("Add --deep to the
+audit"), then a paragraph on what changed and why if it isn't obvious.
+
+## Reporting a bug
+
+Use the bug report form, and include the output of
+`audiobook-to-m4b --version` and of the failing command with `--debug`.
+Security problems go through [SECURITY.md](SECURITY.md) instead.

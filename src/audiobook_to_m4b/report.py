@@ -8,7 +8,8 @@ lazy import statistics
 lazy import tempfile
 lazy from concurrent.futures import ThreadPoolExecutor
 
-from .util import BookError, fmt_time, image_size, pmap, run, say
+from .output import say
+from .util import BookError, fmt_time, image_size, pmap, run
 
 if TYPE_CHECKING:
     from .discovery import Track

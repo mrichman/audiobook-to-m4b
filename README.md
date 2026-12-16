@@ -8,6 +8,7 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![basedpyright](https://img.shields.io/badge/basedpyright-checked-42b983)](https://docs.basedpyright.com)
 
+<!-- --8<-- [start:intro] -->
 Turn a folder of audiobook files into one chapterized `.m4b` that plays in Apple
 Books, iOS players such as Absorb, and Audiobookshelf. It can also check a whole
 Audiobookshelf library and fix what it finds.
@@ -24,9 +25,11 @@ Audiobookshelf library and fix what it finds.
   Apple playability, and that the audio is identical to the source.
 - **Whole libraries:** batch conversion, parallel builds with an ETA, and an
   audit that finds and fixes unplayable, split, duplicated or badly tagged books.
+<!-- --8<-- [end:intro] -->
 
 ## Requirements
 
+<!-- --8<-- [start:install] -->
 - macOS or Linux
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.15 for you if you
   don't have it
@@ -79,8 +82,29 @@ gh attestation verify oci://ghcr.io/mrichman/audiobook-to-m4b:0.2.0 --repo mrich
 PyPI shows its own attestations for the package on its project page, and the
 images also carry an SBOM.
 
+### Shell completion and man page
+
+`--completion SHELL` prints a completion script for bash, zsh, fish, tcsh or
+PowerShell, covering every option and its choices. For zsh, put it in a folder
+on your `fpath`:
+
+```sh
+audiobook-to-m4b --completion zsh > ~/.zfunc/_audiobook-to-m4b   # with fpath+=(~/.zfunc)
+audiobook-to-m4b --completion bash > ~/.local/share/bash-completion/completions/audiobook-to-m4b
+```
+
+The man page is
+[man/audiobook-to-m4b.1](https://github.com/mrichman/audiobook-to-m4b/blob/main/man/audiobook-to-m4b.1)
+(`man ./man/audiobook-to-m4b.1` in a checkout), and each GitHub release has a
+copy.
+
+`--version` also names the Python, FFmpeg and Whisper the program would use,
+and where each one is: worth pasting into a bug report.
+<!-- --8<-- [end:install] -->
+
 ## Docker
 
+<!-- --8<-- [start:docker] -->
 The image holds the program, Python and FFmpeg 9.1, so you need nothing else
 installed. Each release is published as a multi-architecture image (linux/amd64
 and linux/arm64):
@@ -172,9 +196,11 @@ docker run --rm --user "$(id -u):$(id -g)" \
   -v ~/Downloads:/books \
   audiobook-to-m4b /books --batch
 ```
+<!-- --8<-- [end:docker] -->
 
 ## Quick start
 
+<!-- --8<-- [start:usage] -->
 ```sh
 cd ~/Downloads/"Brandon Sanderson - The Way of Kings"
 audiobook-to-m4b --dry-run      # show what would be written
@@ -200,9 +226,11 @@ audiobook-to-m4b /Volumes/Audiobooks --audit --fix --organize --abs-scan -n
 ```
 
 Run `audiobook-to-m4b --help` for every option.
+<!-- --8<-- [end:usage] -->
 
 ## How it works
 
+<!-- --8<-- [start:how] -->
 ### Audio
 
 Audio is never re-encoded lossily by default. AAC or ALAC inputs with matching
@@ -378,9 +406,11 @@ with estimated sizes, Audible lookup, the best chapter source, and a
 "Series 01 - Title" title when the folder and its neighbours are named that way.
 It then shows the plan and the equivalent command line, and changes nothing
 until you say so. Enter takes the recommended answer; `q` quits.
+<!-- --8<-- [end:how] -->
 
 ## Configuration
 
+<!-- --8<-- [start:config] -->
 Defaults for any option can go in `~/.config/audiobook-to-m4b.toml`, using the
 long option names with underscores:
 
@@ -402,14 +432,26 @@ The Audiobookshelf API token can be given with `--abs-token` or the `ABS_TOKEN`
 environment variable. Build logs and the record of failed books are kept in
 `~/.local/state/audiobook-to-m4b/`.
 
+### Exit status
+
+| Code | Means |
+| --- | --- |
+| 0 | done; with `--batch` or `--audit`, every book was |
+| 1 | something couldn't be done: a book or item failed (the others were still done), or `ffmpeg` or `ffprobe` is missing |
+| 2 | bad options or config values, or the folder doesn't exist |
+| 130 | interrupted (Ctrl-C or SIGTERM); partial files are removed |
+<!-- --8<-- [end:config] -->
+
 ## Development
 
+<!-- --8<-- [start:development] -->
 ```sh
 git clone https://github.com/mrichman/audiobook-to-m4b
 cd audiobook-to-m4b
 uv sync                       # creates .venv with the package and dev tools
 uv run audiobook-to-m4b --help
 uv run pytest                 # needs ffmpeg; makes its own test audio
+uv run pytest -m "not ffmpeg" # the tests that need no FFmpeg, in under a second
 uv run ruff check
 uv run ruff format
 uv run basedpyright          # type check
@@ -419,14 +461,23 @@ The tests generate short tones and covers with FFmpeg and don't touch the
 network. They run in parallel on every core (pytest-xdist); add `-n0` to run
 them in one process, for `pdb` or `-s`.
 
+A test that runs ffmpeg, ffprobe or Whisper must be marked
+`@pytest.mark.ffmpeg`; one that isn't fails if it tries. Everything above the
+FFmpeg calls (reading tags, choosing chapters, planning a book, auditing a
+file) can instead use the `fake_media` fixture, which describes files rather
+than making them, so `-m "not ffmpeg"` runs without FFmpeg installed.
+[CONTRIBUTING.md](https://github.com/mrichman/audiobook-to-m4b/blob/main/CONTRIBUTING.md)
+lists what a pull request needs.
+
 With [just](https://github.com/casey/just) installed, the same tasks are
 recipes (`just` lists them all):
 
 | Recipe | Does |
 | --- | --- |
-| `just check` | everything CI runs: lint, type check, tests |
+| `just check` | everything CI runs: lint, type check, workflow audit (zizmor), tests |
 | `just fmt` | fixes what ruff can, and formats |
 | `just test ARGS` | the tests; arguments go to pytest, e.g. `just test -k parts -n0` |
+| `just test-fast` | only the tests that need no FFmpeg |
 | `just cov` | the tests with coverage: missing lines in the terminal, the full report in `htmlcov/` |
 | `just run ARGS` | the program from this checkout |
 | `just sample-library DIR` | a fake library and downloads folder to try it on (below) |
@@ -434,6 +485,9 @@ recipes (`just` lists them all):
 | `just hooks` | lint and format check before each commit (`git commit --no-verify` skips it) |
 | `just docker-build`, `just docker-test` | build the image, and run the tests in it |
 | `just docker-build-whisper` | build the image with Whisper, as `audiobook-to-m4b:whisper` |
+| `just man` | rewrites `man/audiobook-to-m4b.1` from the options (a test checks it's current) |
+| `just docs`, `just docs-build` | serve the docs site locally, or build it into `site/` |
+| `just workflows` | audits the GitHub workflows with zizmor |
 
 **Trying changes on a library.** `just sample-library /tmp/abooks` makes
 `/tmp/abooks/library`, with one book for most problems `--audit` reports (MP3
@@ -471,7 +525,17 @@ as you make it. `just release 0.2.0` runs `just check`, turns "Unreleased" into
 (`git push origin main v0.2.0`) runs the release workflow: the tests on Linux
 and macOS, then the package to PyPI, the images (with and without Whisper) to
 ghcr.io, each with a signed attestation, and a GitHub release whose notes are
-that changelog section.
+that changelog section, with the wheel, sdist and man page attached.
+
+**Docs site.** [zensical.toml](https://github.com/mrichman/audiobook-to-m4b/blob/main/zensical.toml)
+builds it from this README: each page in `docs/` includes the sections marked
+here with `--8<--` comments, so edit the README, not `docs/`. The docs
+workflow builds it for every pull request and publishes it to GitHub Pages.
+
+**Security checks.** CodeQL scans the code and workflows, OpenSSF Scorecard
+rates the repository's practices, and zizmor audits the workflows in CI.
+Actions are pinned to commit SHAs (Dependabot keeps them current), and
+Dependabot waits a week after a release before proposing it.
 
 **Editor.** `.vscode/` points VS Code and VSCodium at `.venv`, formats with Ruff
 on save, runs the tests in one process so breakpoints work, and recommends the
@@ -482,7 +546,9 @@ Ruff, basedpyright, Python, TOML and just extensions.
 ```text
 src/audiobook_to_m4b/
   cli.py             entry point: one book, a batch, a library or interactive mode
-  options.py         command-line options and the config file
+  options.py         command-line options, the config file, --version, --completion
+  output.py          what it prints where (results, progress, warnings), exit codes
+  media.py           ffprobe: what a file holds; FFmpeg's and Whisper's versions
   interactive.py     --interactive
   plan.py            what a book will be built from, and where it goes
   build.py           decode, encode, verify, put in place
@@ -501,9 +567,13 @@ src/audiobook_to_m4b/
   archive.py, fs.py, probe.py, routing.py, net.py, util.py, constants.py
   library/           --audit and what it can fix: audit, fix, organize,
                      splits, housekeeping, duplicates, fill
-tests/
+tests/                      conftest.py: test audio, fake_media, a fake Audiobookshelf
 scripts/sample_library.py   the fake library for trying changes
+scripts/manpage.py          writes man/audiobook-to-m4b.1
+scripts/changelog.py        release notes from CHANGELOG.md
+docs/                       the docs site's pages (their text comes from this README)
 ```
+<!-- --8<-- [end:development] -->
 
 ## License
 

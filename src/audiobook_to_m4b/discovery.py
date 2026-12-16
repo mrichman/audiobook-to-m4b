@@ -1,6 +1,5 @@
 """Finding a book's audio files and cover, and reading their streams."""
 
-import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,7 +14,8 @@ from .constants import (
     SKIP_DIRS,
     VIDEO_CODECS,
 )
-from .util import die, natural_key, run, tags_of
+from .media import packet_ticks, probe_file
+from .util import die, natural_key, tags_of
 
 
 @dataclass
@@ -120,22 +120,10 @@ def is_video(streams: list[dict]) -> bool:
 
 
 def load_track(p: Path) -> Track:
-    out = run(
-        [
-            "ffprobe",
-            "-v",
-            "warning",
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-            "-show_chapters",
-            str(p),
-        ]
-    )
-    if out.returncode != 0:
-        die(f"ffprobe failed on {p.name}: {out.stderr.strip()}")
-    info = json.loads(out.stdout)
+    pr = probe_file(p)
+    if not pr.ok:
+        die(f"ffprobe failed on {p.name}: {pr.stderr.strip()}")
+    info = pr.info
     audio = next((s for s in info.get("streams", []) if s.get("codec_type") == "audio"), None)
     if audio is None:
         die(f"{p.name} has no audio stream")
@@ -170,7 +158,7 @@ def load_track(p: Path) -> Track:
         bits=int(audio.get("bits_per_raw_sample") or audio.get("bits_per_sample") or 0) or None,
         time_base=Fraction(audio.get("time_base") or "1/1"),
         start_time=max(0.0, float(audio.get("start_time") or 0)),
-        duration_estimated="estimating duration" in out.stderr.lower(),
+        duration_estimated="estimating duration" in pr.stderr.lower(),
         chapters=chapters,
     )
 
@@ -184,23 +172,9 @@ def packet_duration(t: Track) -> float:
     duration_time is rounded to 6 decimals, which drifts by ~70 ms per hour.
     Plain-text output: an hour of MP3 is ~150k packets, too many for JSON.
     """
-    out = run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-select_streams",
-            "a:0",
-            "-show_entries",
-            "packet=duration",
-            "-of",
-            "csv=p=0",
-            str(t.path),
-        ]
-    )
-    if out.returncode != 0:
-        die(f"ffprobe failed reading packets of {t.path.name}: {out.stderr.strip()}")
-    ticks = sum(int(x) for x in out.stdout.split() if x.isdigit())
+    ticks = packet_ticks(t.path)
+    if ticks is None:
+        die(f"ffprobe failed reading packets of {t.path.name}")
     return float(ticks * t.time_base)
 
 

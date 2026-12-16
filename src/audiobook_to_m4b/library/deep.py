@@ -16,8 +16,9 @@ lazy import time
 lazy from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from ..constants import PROBE_WORKERS, STATE_DIR
+from ..output import say
 from ..probe import audit_probe
-from ..util import fmt_span, fmt_time, run, say
+from ..util import fmt_span, fmt_time, run
 
 if TYPE_CHECKING:
     from ..library.audit import LibBook

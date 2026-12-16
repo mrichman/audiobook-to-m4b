@@ -15,6 +15,8 @@ from audiobook_to_m4b.library.duplicates import (
     same_recordings,
 )
 
+pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
+
 
 def ffmpeg(*args: str | Path) -> None:
     subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], check=True)

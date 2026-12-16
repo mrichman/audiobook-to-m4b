@@ -1,6 +1,7 @@
 """Books split across folders, and merging them."""
 
 import argparse
+import contextlib
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,8 +17,9 @@ from ..build import build_book
 from ..constants import PART_RE
 from ..discovery import find_audio, is_audio
 from ..library.fix import layout_metadata
+from ..output import say, warn
 from ..plan import plan_book, print_plan
-from ..util import fmt_time, is_collection, norm, safe_name, say, warn
+from ..util import fmt_time, is_collection, norm, safe_name
 
 # duplicates imports organize, which imports this module.
 lazy from ..library.duplicates import similar_titles, title_key
@@ -67,7 +69,7 @@ def part_facts(b: LibBook) -> dict[str, str | int | None]:
     }
 
 
-def same_fact(what: str, a, b) -> bool:
+def same_fact(what: str, a: object, b: object) -> bool:
     if what == "album":  # "Long Road, Part 1" and "Long Road (2 of 3)" are one album
         ka, kb = title_key(str(a)), title_key(str(b))
         return not ka or not kb or similar_titles(ka, kb)
@@ -77,7 +79,7 @@ def same_fact(what: str, a, b) -> bool:
     return na in nb or nb in na
 
 
-def show_fact(what: str, v) -> str:
+def show_fact(what: str, v: object) -> str:
     return f"{v} Hz" if what == "sample rate" else str(v) if what == "channels" else repr(v)
 
 
@@ -200,17 +202,15 @@ def tidy_parts(sp: Split, archive: Path) -> None:
         for x in sorted(
             (y for y in part.rglob("*") if y.is_dir()), key=lambda y: len(y.parts), reverse=True
         ):
-            try:
+            with contextlib.suppress(OSError):
                 x.rmdir()
-            except OSError:
-                pass
         try:
             part.rmdir()
         except OSError:
             warn(f"{part} isn't empty after the merge; left in place")
 
 
-def merge_split(sp: Split, root: Path, args) -> Path | None:
+def merge_split(sp: Split, root: Path, args: argparse.Namespace) -> Path | None:
     """Build one .m4b from a split book's parts, archiving the parts (with
     --dry-run, only show the plan)."""
     a = argparse.Namespace(**vars(args))
@@ -278,10 +278,10 @@ def abs_carry_over_split(srv: AbsServer, sp: Split, timeout: float = 300) -> Non
             "carried over"
         )
         return
-    ends = sp.offsets[1:] + [sp.total]
+    ends = [*sp.offsets[1:], sp.total]
     pos, finished, marks = 0.0, True, 0
-    for i, (p, bms) in enumerate(zip(sp.progress, sp.bookmarks)):
-        p = p or {}
+    for i, (progress, bms) in enumerate(zip(sp.progress, sp.bookmarks)):
+        p = progress or {}
         if p.get("isFinished"):
             pos = max(pos, ends[i])
         elif p.get("currentTime"):

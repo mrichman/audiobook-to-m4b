@@ -15,6 +15,7 @@ from ..library.deep import deep_scan
 from ..library.duplicates import print_duplicates, same_recordings, similar_titles, title_key
 from ..library.fix import SERIES_BOOK_RE
 from ..library.housekeeping import check_leftovers, print_housekeeping
+from ..output import result, say
 from ..probe import audit_probe
 from ..util import (
     PLACEHOLDER_RE,
@@ -25,7 +26,6 @@ from ..util import (
     natural_key,
     norm,
     pmap,
-    say,
 )
 
 if TYPE_CHECKING:
@@ -133,9 +133,7 @@ def library_folders(root: Path) -> tuple[dict[Path, list[Path]], dict[Path, list
         units.setdefault(owner, []).extend(audio)
     for d in units:
         images[d] = [
-            d / f
-            for f in os.listdir(d)
-            if Path(f).suffix.lower() in IMAGE_EXTS and not f.startswith(".")
+            f for f in d.iterdir() if f.suffix.lower() in IMAGE_EXTS and not f.name.startswith(".")
         ]
     return units, images
 
@@ -594,20 +592,20 @@ def print_audit(
     hk: Housekeeping | None = None,
 ) -> None:
     authors = {b.folder.relative_to(root).parts[0] for b in books if b.depth >= 1}
-    print(f"\nLibrary: {root}: {len(books)} book folder(s), {len(authors)} author folder(s)")
+    result(f"\nLibrary: {root}: {len(books)} book folder(s), {len(authors)} author folder(s)")
     for code, heading in PROBLEMS.items():
         hits = [(b, msg) for b in books for c, msg in b.problems if c == code]
         if not hits:
             continue
-        print(f"\n{heading}: {len(hits)}")
+        result(f"\n{heading}: {len(hits)}")
         for b, msg in hits:
             where = b.folder.relative_to(root).as_posix() or "."
-            print(f"  {where}" + (f"  [{msg}]" if msg else ""))
+            result(f"  {where}" + (f"  [{msg}]" if msg else ""))
     print_duplicates(list(dupes))
     if hk:
         print_housekeeping(hk, root)
     w = would(books, splits, hk)
-    print()
+    result()
     for mode, what in (("playback", "--fix"), ("all", "--fix all")):
         n, size = w[f"fix_{mode}"], w[f"fix_{mode}_extra_bytes"]
         merged = (
@@ -615,10 +613,12 @@ def print_audit(
             if mode == "all" and w["merge"]
             else ""
         )
-        print(
+        result(
             f"{what} would convert {n} book(s){merged} to ALAC .m4b in place, "
             f"needing about {size / 1e9:,.0f} GB more space"
         )
-    print(f"--organize would move the books in {w['organize']} folder(s) into folders of their own")
+    result(
+        f"--organize would move the books in {w['organize']} folder(s) into folders of their own"
+    )
     if hk:
-        print(f"--clean would move {w['clean']} leftover item(s) to {LIBRARY_ARCHIVE}/")
+        result(f"--clean would move {w['clean']} leftover item(s) to {LIBRARY_ARCHIVE}/")

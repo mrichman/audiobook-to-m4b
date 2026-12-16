@@ -517,7 +517,7 @@ def test_refused_chapters_still_fill_cover_and_author(patch_all, monkeypatch, tm
         audible={"chapters": []},
     )
     assert _apply_fill(f, tmp_path, args) == book
-    path, chapters, cover, tags = calls[0]
+    _, chapters, cover, tags = calls[0]
     assert chapters is None and cover.startswith(b"\xff\xd8")
     assert tags["\xa9ART"] == ["Michael Jan Friedman"]
     # Chapters were all it wanted: the refusal stands.
@@ -536,6 +536,7 @@ def test_refused_chapters_still_fill_cover_and_author(patch_all, monkeypatch, tm
         _apply_fill(f, tmp_path, args)
 
 
+@pytest.mark.ffmpeg
 def test_fill_keeps_a_cover_audible_has_no_better(patch_all, monkeypatch, tmp_path):
     import subprocess
 
@@ -828,15 +829,15 @@ def test_config_values_are_converted(tmp_path):
 def test_ffmpeg_version(monkeypatch, first_line, version):
     import subprocess
 
-    from audiobook_to_m4b import cli
+    from audiobook_to_m4b import media
 
     done = subprocess.CompletedProcess([], 0, first_line + "\nbuilt with clang\n", "")
-    monkeypatch.setattr(cli, "run", lambda cmd: done)
-    cli.ffmpeg_version.cache_clear()
+    monkeypatch.setattr(media, "run", lambda cmd: done)
+    media.ffmpeg_release.cache_clear()
     try:
-        assert cli.ffmpeg_version() == version
+        assert media.ffmpeg_version() == version
     finally:
-        cli.ffmpeg_version.cache_clear()
+        media.ffmpeg_release.cache_clear()
 
 
 def test_old_ffmpeg_warns_only_for_audio_copy(monkeypatch):

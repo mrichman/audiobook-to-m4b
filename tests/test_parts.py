@@ -82,6 +82,7 @@ def aac_pair(chirp_book, tmp_path, run_main, capsys, short_parts):
     return samples(whole), samples(parts)
 
 
+@pytest.mark.ffmpeg
 def test_aac_parts_join_without_a_gap_or_a_click(aac_pair):
     whole, parts = aac_pair
     errors = window_errors(whole, parts)
@@ -94,12 +95,14 @@ def test_aac_parts_join_without_a_gap_or_a_click(aac_pair):
     assert sum(e == 0 for e in errors) >= len(errors) / 2
 
 
+@pytest.mark.ffmpeg
 def test_aac_parts_keep_the_exact_length(aac_pair):
     # The last frame's padding (here 10 samples; up to 1023) is not audio.
     whole, parts = aac_pair
     assert len(parts) == len(whole) == BOUNDS[-1] * RATE
 
 
+@pytest.mark.ffmpeg
 def test_alac_parts_are_identical_to_one_piece(chirp_book, tmp_path, run_main, capsys, short_parts):
     whole, parts = tmp_path / "whole.m4b", tmp_path / "parts.m4b"
     build(run_main, capsys, chirp_book, whole, "--audio", "alac", "--cores", "1")
@@ -148,10 +151,12 @@ def test_encode_parts_leaves_cores_to_other_builds(monkeypatch):
     assert encode_parts(plan(), opts(cores=8), []) == 1  # nothing decoded
 
 
+@pytest.mark.ffmpeg
 def test_aac_delay_is_read_from_the_edit_list(tmp_path):
     assert aac_delay(["-c:a", "aac", "-b:a", "64k"], tmp_path) == 1024
 
 
+@pytest.mark.ffmpeg
 def test_adts_frames(tmp_path):
     raw = tmp_path / "a.aac"
     subprocess.run(

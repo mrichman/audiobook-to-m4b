@@ -44,6 +44,7 @@ COPY src ./src
 COPY tests ./tests
 COPY scripts ./scripts
 COPY CHANGELOG.md ./
+COPY man ./man
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked \
     && uv run --no-sync pytest -p no:cacheprovider

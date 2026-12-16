@@ -1,6 +1,7 @@
 """Tags: reading them from the sources, cleaning titles, writing MP4 atoms."""
 
 import re
+from argparse import Namespace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -54,7 +55,7 @@ def split_series_title(title: str, author: str = "") -> tuple[str, str | None, s
     if rest and author:
         # "Asimov", "Isaac Asimov" or "J.N. Chaney, Terry Maggert" for J.N. Chaney
         first_author = norm(re.split(r"\s*(?:,|;|&|\band\b)\s*", head)[0])
-        if first_author in (norm(author), norm(author.split()[-1])):
+        if first_author in (norm(author), norm(author.rsplit(maxsplit=1)[-1])):
             series = rest.strip()
     if len(re.findall(r"[A-Za-z]", series)) < 3:  # "F01 - Foundation"
         return title, None, None
@@ -90,7 +91,7 @@ def read_mp4_extras(path: Path) -> dict[str, str]:
     """Narrator, publisher, series and IDs stored as MP4 atoms."""
     try:
         tags = MP4(str(path)).tags or {}
-    except Exception:  # noqa: BLE001 - not readable as MP4; nothing to take
+    except Exception:
         return {}
 
     def text(key: str) -> str | None:
@@ -113,7 +114,9 @@ def read_mp4_extras(path: Path) -> dict[str, str]:
     return {k: v for k, v in out.items() if v}
 
 
-def build_metadata(tracks: list[Track], d: Path, args) -> tuple[dict[str, str], dict[str, str]]:
+def build_metadata(
+    tracks: list[Track], d: Path, args: Namespace
+) -> tuple[dict[str, str], dict[str, str]]:
     """Return (tags ffmpeg writes, extra atoms written afterwards with mutagen)."""
     t = tracks[0].tags
     atoms = read_mp4_extras(tracks[0].path) if tracks[0].path.suffix.lower() in MP4_EXTS else {}

@@ -1,0 +1,48 @@
+# The docs site (`just docs` serves it; .github/workflows/docs.yml publishes
+# it). Its pages include README.md's sections, marked there with
+# "--8<--" comments, so the README stays the one copy of the text.
+[project]
+site_name = "audiobook-to-m4b"
+site_description = "Merge a folder of audiobook files into one chapterized .m4b, and audit and fix an Audiobookshelf library."
+site_url = "https://mrichman.github.io/audiobook-to-m4b/"
+repo_url = "https://github.com/mrichman/audiobook-to-m4b"
+repo_name = "mrichman/audiobook-to-m4b"
+edit_uri = ""  # the text lives in README.md, not in docs/
+docs_dir = "docs"
+site_dir = "site"
+nav = [
+    { "Home" = "index.md" },
+    { "Install" = "install.md" },
+    { "Docker" = "docker.md" },
+    { "Quick start" = "usage.md" },
+    { "How it works" = "how-it-works.md" },
+    { "Configuration" = "configuration.md" },
+    { "Development" = "development.md" },
+    { "Changelog" = "changelog.md" },
+]
+
+[project.theme]
+features = ["content.code.copy", "navigation.footer", "search.highlight", "toc.follow"]
+
+[project.theme.icon]
+logo = "material/headphones"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle = { icon = "material/brightness-7", name = "Dark mode" }
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle = { icon = "material/brightness-4", name = "Light mode" }
+
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.tables]
+[project.markdown_extensions.toc]
+permalink = true
+[project.markdown_extensions.pymdownx.highlight]
+[project.markdown_extensions.pymdownx.superfences]
+[project.markdown_extensions.pymdownx.snippets]
+base_path = ["."]
+check_paths = true  # a missing section stops the build

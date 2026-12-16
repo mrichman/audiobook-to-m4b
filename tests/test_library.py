@@ -95,6 +95,7 @@ def codes(books, root, rel):
     return {c for c, _ in b.problems}
 
 
+@pytest.mark.ffmpeg
 def test_audit_finds_each_problem(library):
     books = audit_library(library)
     folders = {b.folder.relative_to(library).as_posix() for b in books}
@@ -107,6 +108,7 @@ def test_audit_finds_each_problem(library):
     assert "several-books" not in codes(books, library, "Al Rey/Space")
 
 
+@pytest.mark.ffmpeg
 def test_audit_changes_nothing(run_main, library, capsys):
     before = sorted(p.relative_to(library) for p in library.rglob("*"))
     assert run_main(str(library), "--audit") == 0
@@ -116,6 +118,7 @@ def test_audit_changes_nothing(run_main, library, capsys):
     assert "--organize would move the books in 2 folder(s)" in out
 
 
+@pytest.mark.ffmpeg
 def test_organize_dry_run_then_real(run_main, library):
     assert run_main(str(library), "--audit", "--organize", "-n") == 0
     assert (library / "John Sandford" / "Saturn Run (Unabridged).m4b").exists()
@@ -126,6 +129,7 @@ def test_organize_dry_run_then_real(run_main, library):
     assert not list((library / "Bo Day").glob("*.m4b"))
 
 
+@pytest.mark.ffmpeg
 def test_fix_converts_in_place_and_archives(run_main, library, ffprobe):
     assert run_main(str(library), "--audit", "--fix", "all") == 0
     saturn = library / "John Sandford" / "Saturn Run (Unabridged).m4b"
@@ -152,6 +156,7 @@ def test_fix_converts_in_place_and_archives(run_main, library, ffprobe):
     )
 
 
+@pytest.mark.ffmpeg
 def test_fix_playback_only_leaves_mp3_folders(run_main, library):
     assert run_main(str(library), "--audit", "--fix", "--limit", "1") == 0
     assert (library / "Ann Lee" / "Sky" / "CD1" / "01.mp3").exists()
@@ -167,6 +172,7 @@ def test_layout_author_title(tmp_path):
     assert replaces == []
 
 
+@pytest.mark.ffmpeg
 def test_existing_copy_is_replaced_in_place(
     run_main, library, tmp_path, make_tone, ffprobe, capsys
 ):
@@ -192,6 +198,7 @@ def test_existing_copy_is_replaced_in_place(
     assert not (library / "John Sandford, Ctein").exists()
 
 
+@pytest.mark.ffmpeg
 def test_existing_folder_of_mp3s_is_replaced(library):
     found = existing_copy(library, "Sky", "Ann Lee")
     assert found is not None
@@ -201,6 +208,7 @@ def test_existing_folder_of_mp3s_is_replaced(library):
     assert existing_copy(library, "Children of Sky", "Ann Lee") is None
 
 
+@pytest.mark.ffmpeg
 def test_progress_follows_a_moved_book(library, monkeypatch):
     books = audit_library(library)
     moves, _ = plan_moves(books, library)
@@ -246,6 +254,7 @@ def test_progress_follows_a_moved_book(library, monkeypatch):
     assert ("DELETE", "/api/items/old", None) in calls
 
 
+@pytest.mark.ffmpeg
 def test_audit_flags_imply_audit(run_main, library, capsys):
     # --fix (like --organize, --clean, --dedupe, --fill) audits the library by itself.
     assert run_main(str(library), "--fix", "--dry-run") == 0
@@ -253,6 +262,7 @@ def test_audit_flags_imply_audit(run_main, library, capsys):
     assert not (library / "_replaced").exists()
 
 
+@pytest.mark.ffmpeg
 def test_mp4_tags_survive_fix(run_main, library):
     write_extra_atoms(
         library / "John Sandford" / "Saturn Run (Unabridged).m4b", {"narrator": "Eric Conger"}
@@ -262,12 +272,14 @@ def test_mp4_tags_survive_fix(run_main, library):
     assert tags["\xa9nrt"] == ["Eric Conger"]
 
 
+@pytest.mark.ffmpeg
 def test_only_limits_organize_to_matching_folders(run_main, library):
     assert run_main(str(library), "--audit", "--organize", "--only", "sandford") == 0
     assert (library / "John Sandford" / "Saturn Run").is_dir()
     assert (library / "Bo Day" / "One.m4b").exists()
 
 
+@pytest.mark.ffmpeg
 def test_audit_collection_folder_and_title_junk(run_main, tmp_path, make_tone, capsys):
     root = tmp_path / "Audiobooks"
     sw = root / "Star Wars" / "01. Kenobi"
@@ -293,6 +305,7 @@ def test_audit_collection_folder_and_title_junk(run_main, tmp_path, make_tone, c
     assert "Author tag doesn't name the author folder" not in text
 
 
+@pytest.mark.ffmpeg
 def test_fix_leaves_loose_files_for_organize(run_main, tmp_path, make_tone, ffprobe):
     """Loose MP3s would be named after the folder they're in: organized first."""
     root = tmp_path / "Audiobooks"
@@ -307,6 +320,7 @@ def test_fix_leaves_loose_files_for_organize(run_main, tmp_path, make_tone, ffpr
     assert not (root / "Cy Moor" / "Cy Moor.m4b").exists()
 
 
+@pytest.mark.ffmpeg
 def test_audit_json(run_main, library, capsys):
     import json
 
@@ -325,6 +339,7 @@ def test_audit_json(run_main, library, capsys):
     assert data["housekeeping"]["junk"] == []
 
 
+@pytest.mark.ffmpeg
 def test_json_refuses_changes(run_main, library, capsys):
     with pytest.raises(SystemExit):
         run_main(str(library), "--json", "--fix")

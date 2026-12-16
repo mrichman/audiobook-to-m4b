@@ -9,7 +9,11 @@ authors = [
     { name = "Mark Richman", email = "mark@markrichman.com" }
 ]
 requires-python = ">=3.15"
-dependencies = ["mutagen>=1.47", "truststore>=0.10"]
+dependencies = [
+    "mutagen>=1.47",
+    "shtab>=1.14.2",
+    "truststore>=0.10",
+]
 keywords = ["audiobook", "m4b", "ffmpeg", "audiobookshelf", "chapters", "alac"]
 classifiers = [
     "Environment :: Console",
@@ -38,13 +42,43 @@ line-length = 100
 target-version = "py315"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B"]
-ignore = ["B905"]  # zip() over sequences of different lengths is intended
+select = [
+    "E", "W", "F", "I", "UP", "B",  # pycodestyle, pyflakes, isort, pyupgrade, bugbear
+    "SIM", "C4", "RET", "PERF", "FURB", "PTH", "RUF",
+    "PL",  # pylint
+    "TRY",  # exception handling
+    "S",  # bandit (security)
+    "ANN",  # annotations
+]
+ignore = [
+    "B905",  # zip() over sequences of different lengths is intended
+    "S603", "S607",  # running ffmpeg, ffprobe and whisper from PATH with argument lists is the job
+    "PLR2004",  # thresholds (seconds, kbps, Hz) read better where they are used
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917",  # size limits: see BACKLOG.md
+    "TRY003",  # an error's message is what the user reads, so it's written where it's raised
+    "RUF001",  # typographic quotes and dashes in strings are meant
+    "S101",  # asserts state invariants for the type checker; none checks input
+    "TRY301",  # a try that cleans up after any error and re-raises can raise inside
+]
+
+[tool.ruff.lint.flake8-annotations]
+allow-star-arg-any = true  # *args/**kw passed through to another function
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",  # pytest's assert
+    "ANN",  # fixtures and test functions
+    "PLC0415",  # imports inside a test, to patch or to keep it self-contained
+    "S105", "S108",  # fake tokens and /tmp paths
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # In parallel on every core; -n0 runs in one process (for a debugger or -s).
 addopts = "-q -n auto"
+markers = [
+    "ffmpeg: runs ffmpeg or ffprobe (and whisper, when installed); `-m \"not ffmpeg\"` skips them",
+]
 
 [tool.coverage.run]
 source = ["audiobook_to_m4b"]
@@ -55,11 +89,14 @@ skip_covered = true
 
 [dependency-groups]
 dev = [
+    "argparse-manpage>=4.8",
     "basedpyright>=1.40.2",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.9.0",
     "ruff>=0.17.7",
+    "zensical>=0.1.6",
+    "zizmor>=1.33.1",
 ]
 
 [tool.basedpyright]

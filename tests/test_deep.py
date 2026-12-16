@@ -6,6 +6,8 @@ import pytest
 
 from audiobook_to_m4b.library.audit import audit_library
 
+pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
+
 
 def codes(books, root: Path, rel: str) -> dict[str, str]:
     b = next(b for b in books if b.folder == root / rel)

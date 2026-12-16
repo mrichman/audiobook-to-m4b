@@ -2,8 +2,11 @@
 
 import json
 import os
+from argparse import Namespace
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 lazy import time
 lazy import unicodedata
 lazy import urllib.error
@@ -12,7 +15,8 @@ lazy import urllib.request
 
 from .constants import LIBRARY_ARCHIVE
 from .net import http_get, http_json
-from .util import run, say, warn
+from .output import say, warn
+from .util import run
 
 
 @dataclass
@@ -27,7 +31,7 @@ class AbsServer:
     # or more; a time-out or a 5xx is tried again after 5, 15 and 45 s.
     RETRY_WAITS = (5, 15, 45)
 
-    def _call(self, url: str, *, retry: bool = True, timeout: float = 60, **kw) -> bytes:
+    def _call(self, url: str, *, retry: bool = True, timeout: float = 60, **kw: Any) -> bytes:
         waits = self.RETRY_WAITS if retry else ()
         for attempt in range(len(waits) + 1):
             try:
@@ -75,7 +79,7 @@ class AbsServer:
         return self._items
 
 
-def abs_connect(args, outputs: list[Path]) -> AbsServer | None:
+def abs_connect(args: Namespace, outputs: list[Path]) -> AbsServer | None:
     """The Audiobookshelf library the new files went into."""
     url = (args.abs_url or "").rstrip("/")
     token = args.abs_token or os.environ.get("ABS_TOKEN")
@@ -252,18 +256,19 @@ def abs_forget_archived(srv: AbsServer, settle: float = 20) -> None:
         )
 
 
-def abs_step(what: str, fn, *args) -> bool:
+def abs_step(what: str, fn: Callable[..., object], *args: object) -> bool:
     """Run one Audiobookshelf step; a failure (after AbsServer's retries) is
     reported and the next step still runs. False if it failed."""
     try:
         fn(*args)
-        return True
     except OSError as e:
         warn(f"Audiobookshelf: {what} failed ({e}); going on with the next step")
         return False
+    else:
+        return True
 
 
-def abs_scan(args, outputs: list[Path]) -> None:
+def abs_scan(args: Namespace, outputs: list[Path]) -> None:
     """Ask Audiobookshelf to rescan, then bring the new books' chapters in line."""
     try:
         srv = abs_connect(args, outputs)

@@ -2,6 +2,7 @@
 
 import os
 import shutil
+from argparse import Namespace
 from pathlib import Path
 from typing import TYPE_CHECKING
 lazy import bisect
@@ -11,8 +12,9 @@ lazy from concurrent.futures import ThreadPoolExecutor
 
 from . import routing
 from .encode import LIVE_LOCK, ffmpeg_failure, run_ffmpeg
+from .output import say
 from .routing import ROUTE
-from .util import die, fmt_span, fmt_time, run, say
+from .util import die, fmt_span, fmt_time, run
 
 if TYPE_CHECKING:
     from .plan import BookPlan
@@ -46,7 +48,7 @@ PART_OVERLAP = 16  # AAC packets of context on each side of a piece
 _DELAYS: dict[str, int] = {}  # AAC encoder -> its start-up delay in samples
 
 
-def encode_parts(plan: BookPlan, args, decoded: list[tuple[Path, int]]) -> int:
+def encode_parts(plan: BookPlan, args: Namespace, decoded: list[tuple[Path, int]]) -> int:
     """How many pieces to encode this book in (1: in one piece)."""
     if plan.audio.mode not in ("aac", "alac") or not decoded or args.normalize is not None:
         return 1  # loudnorm keeps state across the whole book

@@ -4,6 +4,7 @@ import json
 import re
 import sys
 import threading
+from argparse import Namespace
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -17,6 +18,7 @@ lazy import urllib.request
 from .constants import STATE_DIR
 from .metadata import clean_title
 from .net import http_json
+from .output import say
 from .util import die, is_collection, norm, without_collection
 
 if TYPE_CHECKING:
@@ -174,14 +176,14 @@ def choose_edition(cands: list[dict], minutes: float) -> dict | None:
     """Ask which edition the files are, if someone is at the terminal."""
     if not (sys.stdin.isatty() and sys.stderr.isatty()):
         return None
-    print("\nWhich edition is this? (narrator / publisher / year / length)", file=sys.stderr)
+    say("\nWhich edition is this? (narrator / publisher / year / length)", always=True)
     for i, c in enumerate(cands, 1):
-        print(f"  {i:2}. {describe(c, minutes)}", file=sys.stderr)
+        say(f"  {i:2}. {describe(c, minutes)}", always=True)
     while True:
         try:
             ans = input(f"Pick 1-{len(cands)}, or Enter if none match: ").strip()
         except EOFError:
-            print(file=sys.stderr)
+            say(always=True)
             return None
         if not ans:
             return None
@@ -217,7 +219,11 @@ class Lookup:
 
 
 def lookup_online(
-    args, meta: dict[str, str], extra: dict[str, str], minutes: float, credits: Credits | None
+    args: Namespace,
+    meta: dict[str, str],
+    extra: dict[str, str],
+    minutes: float,
+    credits: Credits | None,
 ) -> Lookup:
     if args.asin:
         p = audible_get(args.region, f"/{args.asin}", {}).get("product") or {}
@@ -400,7 +406,7 @@ def lookup_cache_file() -> Path:
 
 def cached_search(region: str, title: str, author: str) -> list[dict]:
     """Audible's products for a title (and author), remembered for a month."""
-    global _lookup_cache
+    global _lookup_cache  # noqa: PLW0603 -- loaded on first use, under _lookup_lock
     key = f"{region}|{norm(title)}|{norm(author)}"
     with _lookup_lock:
         if _lookup_cache is None:

@@ -14,6 +14,11 @@ The package and images carry signed build attestations
 
 ### Added
 
+- `--completion bash|zsh|fish|tcsh|powershell` prints a shell completion
+  script covering every option and its choices.
+- A man page, `man/audiobook-to-m4b.1`, also attached to each release.
+- `--version` also names the Python, FFmpeg and Whisper it would use, and
+  where each one is.
 - `--restore PATH` puts back what `--fix`, `--clean`, `--dedupe` and the rest
   moved to `_replaced/`, and `--purge-replaced DAYS` deletes what has been
   there longer than that. Moves into `_replaced/` are now logged in its
@@ -31,6 +36,8 @@ The package and images carry signed build attestations
 
 ### Changed
 
+- A folder that doesn't exist exits with status 2 (bad usage) rather than 1;
+  the README lists the exit codes.
 - `--notify` sends only after runs in which a book was written or failed
   (`--notify-on always` for the old behavior).
 - Values in the config file are checked like options on the command line: a

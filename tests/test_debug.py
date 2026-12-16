@@ -6,7 +6,9 @@ import subprocess
 
 import pytest
 
-from audiobook_to_m4b import util
+from audiobook_to_m4b import output
+
+pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
 
 
 @pytest.fixture
@@ -19,7 +21,7 @@ def book(tmp_path, make_tone):
 
 
 def test_debug_shows_each_command_and_how_it_ended(book, run_main, capsys, monkeypatch):
-    monkeypatch.setattr(util, "debug", False)  # main() turns it on; undone after the test
+    monkeypatch.setattr(output, "debug", False)  # main() turns it on; undone after the test
     assert run_main(str(book), "--dry-run", "--debug") == 0
     err = capsys.readouterr().err
     started = re.findall(r"^\+ \[(\d+)\] (.+)$", err, re.MULTILINE)
@@ -30,11 +32,12 @@ def test_debug_shows_each_command_and_how_it_ended(book, run_main, capsys, monke
     # shell, it runs.
     first = started[0][1]
     assert first.startswith("ffprobe ")
-    assert subprocess.run(first, shell=True, capture_output=True).returncode == 0
+    # the point: a shell runs it as printed
+    assert subprocess.run(first, shell=True, capture_output=True, check=False).returncode == 0  # noqa: S602
     assert str(book / "01.mp3") in shlex.split(first)
 
 
 def test_no_trace_without_debug(book, run_main, capsys, monkeypatch):
-    monkeypatch.setattr(util, "debug", False)
+    monkeypatch.setattr(output, "debug", False)
     assert run_main(str(book), "--dry-run") == 0
     assert "+ [" not in capsys.readouterr().err

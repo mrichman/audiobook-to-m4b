@@ -11,6 +11,7 @@ lazy import shlex
 
 lazy import truststore
 
+from . import output
 from .audible import placeholder_author
 from .audiobookshelf import abs_scan
 from .batch import find_book_dirs, run_batch, up_to_date
@@ -21,6 +22,7 @@ from .encode import copy_blocker
 from .library.run import run_library
 from .metadata import build_metadata, split_series_title
 from .options import build_parser, parse_args
+from .output import ExitCode, error
 from .plan import plan_book, print_plan
 from .routing import Routed
 from .transcribe import whisper_exe
@@ -39,7 +41,8 @@ def interactive_tty() -> bool:
 
 
 def say(msg: str = "") -> None:
-    print(msg, file=sys.stderr)
+    """Questions and what they're about: shown even with --quiet."""
+    output.say(msg, always=True)
 
 
 def ask(question: str, default: str = "") -> str:
@@ -112,7 +115,9 @@ def suggest_aac_bitrate(src_kbps: int, channels: int, lossless_src: bool) -> int
     return next((r for r in (32, 48, 64, 96, 128, 160, 192, 256) if r >= src_kbps), 256)
 
 
-def book_questions(root: Path, args, tracks: list[Track], prev: dict) -> list[str]:
+def book_questions(
+    root: Path, args: argparse.Namespace, tracks: list[Track], prev: dict
+) -> list[str]:
     """Ask how to build the book in root; return the options the answers mean.
     prev holds the last answers (used as defaults when they're changed)."""
     total = sum(t.duration for t in tracks)
@@ -427,7 +432,7 @@ AUDIT_DESTS = {
 def interactive_book(root: Path, base: list[str], ap: argparse.ArgumentParser) -> int:
     args = parse_args(base)
     files = find_audio(root, None)
-    print(f"Reading {len(files)} file(s) ...", file=sys.stderr)
+    say(f"Reading {len(files)} file(s) ...")
     tracks = [t for t in pmap(load_track, files) if not t.video]
     if not tracks:
         die(f"no audio in {root}")
@@ -488,7 +493,7 @@ def interactive_book(root: Path, base: list[str], ap: argparse.ArgumentParser) -
         if final.abs_scan:
             truststore.inject_into_ssl()
             abs_scan(final, [out])
-        return 0
+        return ExitCode.OK
 
 
 def interactive_batch(
@@ -609,7 +614,7 @@ def interactive_batch(
         if final.abs_scan and written:
             truststore.inject_into_ssl()
             abs_scan(final, written)
-        return 1 if failed else 0
+        return ExitCode.FAILED if failed else ExitCode.OK
 
 
 def interactive_audit(root: Path, base: list[str], ap: argparse.ArgumentParser) -> int:
@@ -730,8 +735,8 @@ def run_interactive(root: Path, argv: list[str]) -> int:
     """Ask what to do in root, recommend options for what's there, show the plan
     and the equivalent command, and act only once it's confirmed."""
     if not interactive_tty():
-        print("error: --interactive needs a terminal to ask questions in", file=sys.stderr)
-        return 2
+        error("--interactive needs a terminal to ask questions in")
+        return ExitCode.USAGE
     ap = build_parser()
     base = drop_options(argv, {"interactive"}, ap)
     try:
@@ -770,4 +775,4 @@ def run_interactive(root: Path, argv: list[str]) -> int:
         return interactive_audit(root, base, ap)
     except Cancelled:
         say("\nCancelled; nothing was written.")
-        return 1
+        return ExitCode.FAILED

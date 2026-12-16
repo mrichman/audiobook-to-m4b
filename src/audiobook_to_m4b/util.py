@@ -1,11 +1,10 @@
 """Small helpers shared by every part of the program."""
 
-import os
 import re
 import subprocess
-import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
+from types import TracebackType
 from typing import NoReturn
 lazy import itertools
 lazy import math
@@ -14,7 +13,7 @@ lazy import time
 lazy import unicodedata
 lazy from concurrent.futures import ThreadPoolExecutor
 
-from . import routing
+from . import output, routing
 from .constants import PROBE_WORKERS
 from .routing import ROUTE
 
@@ -46,26 +45,6 @@ def die(msg: str) -> NoReturn:
     raise BookError(msg)
 
 
-# --quiet: only warnings, errors and what was done; nothing when nothing was.
-quiet = False
-
-
-def say(*args, always: bool = False, **kw) -> None:
-    """Print progress to stderr, unless --quiet (always: print anyway)."""
-    if always or not quiet:
-        print(*args, file=sys.stderr, **kw)
-
-
-def note(msg: str) -> None:
-    say(f"note: {msg}")
-
-
-def warn(msg: str) -> None:
-    print(f"warning: {msg}", file=sys.stderr)
-
-
-# --debug (or AUDIOBOOK_TO_M4B_DEBUG=1): show every external command it runs.
-debug = bool(os.environ.get("AUDIOBOOK_TO_M4B_DEBUG"))
 _trace_ids = itertools.count(1)  # pairs a command with its result when they interleave
 
 
@@ -74,23 +53,28 @@ class Traced:
     a line to paste into a shell, then how it ended and how long it took.
     Set .rc to the exit status before the block ends."""
 
-    def __init__(self, cmd: Sequence[str | Path]):
+    def __init__(self, cmd: Sequence[str | Path]) -> None:
         self.cmd = [str(c) for c in cmd]
         self.rc: int | None = None
 
     def __enter__(self) -> Traced:
         self.id = next(_trace_ids)
-        if debug:
-            print(f"+ [{self.id}] {shlex.join(self.cmd)}", file=sys.stderr, flush=True)
+        if output.debug:
+            output.trace(f"+ [{self.id}] {shlex.join(self.cmd)}")
         self.started = time.monotonic()
         return self
 
-    def __exit__(self, kind, value, tb) -> None:
-        if debug:
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        value: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        if output.debug:
             how = "interrupted" if kind else f"exit {self.rc}"
             took = time.monotonic() - self.started
             name = Path(self.cmd[0]).name
-            print(f"  [{self.id}] {name}: {how}, {took:.2f} s", file=sys.stderr, flush=True)
+            output.trace(f"  [{self.id}] {name}: {how}, {took:.2f} s")
 
 
 def run(cmd: list[str]) -> subprocess.CompletedProcess:
@@ -104,13 +88,13 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess:
     return r
 
 
-def pmap(fn, items) -> list:
+def pmap[T, R](fn: Callable[[T], R], items: Iterable[T]) -> list[R]:
     items = list(items)
     if len(items) <= 1:
         return [fn(x) for x in items]
     log = getattr(ROUTE, "log", None)  # a parallel build's helpers write to its log
 
-    def call(x):
+    def call(x: T) -> R:
         ROUTE.log = log
         return fn(x)
 
@@ -118,7 +102,7 @@ def pmap(fn, items) -> list:
         return list(pool.map(call, items))
 
 
-def natural_key(s: str):
+def natural_key(s: str) -> list[int | str]:
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
 
 

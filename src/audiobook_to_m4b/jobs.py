@@ -1,11 +1,12 @@
 """Running many builds: side by side, with an ETA, space checks and a record of failures."""
 
+import contextlib
 import json
 import re
 import shutil
 import subprocess
-import sys
 import threading
+from argparse import Namespace
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -24,8 +25,9 @@ from .constants import STATE_DIR
 from .encode import stop_encodes
 from .fs import builds_locally
 from .net import http_get
+from .output import error, say, warn
 from .routing import ROUTE
-from .util import BookError, Traced, fmt_span, fmt_time, safe_name, say, warn
+from .util import BookError, Traced, fmt_span, fmt_time, safe_name
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -42,7 +44,7 @@ class Job:
     work: Callable[[], Path | None]  # builds it; None: nothing to do after all
 
 
-def space_needed(seconds: float, rate: int, channels: int, args) -> int:
+def space_needed(seconds: float, rate: int, channels: int, args: Namespace) -> int:
     """Rough bytes for the output plus the decoded temp files."""
     pcm = seconds * (rate or 44100) * (channels or 2) * 2
     if args.audio == "aac":
@@ -93,15 +95,13 @@ class LibraryFailures:
     so a run from another computer can be looked into from anywhere: each
     failed book's error, when and where it ran, and a copy of its log."""
 
-    def __init__(self, library: Path | None):
+    def __init__(self, library: Path | None) -> None:
         self.dir = library_archive(library) / FAILED_DIR if library else None
         self.library = library
         self.data: dict[str, dict] = {}
         if self.dir:
-            try:
+            with contextlib.suppress(OSError, ValueError):
                 self.data = json.loads((self.dir / "failed.json").read_text(encoding="utf-8"))
-            except OSError, ValueError:
-                pass
 
     def _key(self, j: Job) -> str:
         assert self.library is not None  # only called when self.dir is set
@@ -133,10 +133,8 @@ class LibraryFailures:
 
     def done(self, j: Job) -> None:
         if self.dir and self.data.pop(self._key(j), None) is not None:
-            try:
+            with contextlib.suppress(OSError):
                 self._save()
-            except OSError:
-                pass
 
     def _save(self) -> None:
         assert self.dir is not None
@@ -151,13 +149,13 @@ def print_failures(failed: list[tuple[str, str]]) -> None:
     """The failures at the end of a run, each with ffmpeg's or the check's reason."""
     for n, e in failed:
         head, *more = e.splitlines()
-        print(f"  failed: {n}: {head}", file=sys.stderr)
+        say(f"  failed: {n}: {head}", always=True)
         for line in more:
-            print(f"    {line.strip()}", file=sys.stderr)
+            say(f"    {line.strip()}", always=True)
 
 
 def run_jobs(
-    jobs: list[Job], args, library: Path | None = None
+    jobs: list[Job], args: Namespace, library: Path | None = None
 ) -> tuple[list[Path], list[tuple[str, str]]]:
     """Build each job, args.jobs at a time; returns (written, [(name, error)]).
     Failures are also recorded in library/_replaced/_failed/ with their logs."""
@@ -237,7 +235,7 @@ def run_jobs(
             try:
                 return j.work()
             except BookError as e:
-                print(f"error: {e}", file=sys.stderr)
+                error(e)
                 raise
             finally:
                 ROUTE.log = None
@@ -283,12 +281,12 @@ def run_jobs(
             )
         else:
             eta = ""
-        print(f"[{counted}/{len(jobs)}] {j.name}: {what}{eta}", file=sys.stderr)
+        say(f"[{counted}/{len(jobs)}] {j.name}: {what}{eta}", always=True)
         if err:
             for line in err.splitlines()[1:]:
-                print(f"  {line.strip()}", file=sys.stderr)
+                say(f"  {line.strip()}", always=True)
             if logs:
-                print(f"  log: {log_of(i, j)}", file=sys.stderr)
+                say(f"  log: {log_of(i, j)}", always=True)
 
     pending = deque(enumerate(jobs, 1))
     pending_jobs = [j for _, j in pending]
@@ -305,7 +303,7 @@ def run_jobs(
             try:
                 out = run_one(i, j)
             except BookError as e:
-                print(f"error: {e}", file=sys.stderr)
+                error(e)
                 report(i, j, started, None, str(e))
             else:
                 report(i, j, started, out, None)
@@ -340,7 +338,7 @@ def run_jobs(
                     report(i, j, started, fut.result(), None)
                 except BookError as e:
                     report(i, j, started, None, str(e))
-                except Exception as e:  # noqa: BLE001 - one book's bug shouldn't stop the rest
+                except Exception as e:
                     report(i, j, started, None, f"{type(e).__name__}: {e}")
             if not finished and time.monotonic() - last_beat >= 600:
                 last_beat = time.monotonic()
@@ -353,7 +351,7 @@ def run_jobs(
                 )
     except KeyboardInterrupt:
         stopping.set()
-        print("\ninterrupted: stopping the builds in progress ...", file=sys.stderr)
+        say("\ninterrupted: stopping the builds in progress ...", always=True)
         stop_encodes()  # each build then fails and removes its partial file
         pool.shutdown(wait=True, cancel_futures=True)
         raise
@@ -362,7 +360,7 @@ def run_jobs(
 
 
 def notify(
-    args, what: str, written: list[Path], failed: list[tuple[str, str]], started: float
+    args: Namespace, what: str, written: list[Path], failed: list[tuple[str, str]], started: float
 ) -> None:
     """Tell --notify how a run went: POST to a URL (ntfy-style), or run a command
     with the title and message as its last two arguments. --notify-on says

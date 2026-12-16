@@ -10,6 +10,8 @@ from mutagen.mp4 import MP4
 from audiobook_to_m4b.audiobookshelf import AbsServer, abs_sync_chapters
 from audiobook_to_m4b.metadata import write_extra_atoms
 
+pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
+
 # 0-25 s tone, 25-30 s silence, 30-55 s tone (ends mid-"speech").
 FILE1 = ("between(t,0,25)+between(t,30,55)", 55)
 # 0-20 s tone, 20-25 s silence, 25-40 s tone, then 3 s of trailing silence.
@@ -56,7 +58,7 @@ def concat_md5(files: list[Path], tmp: Path) -> str:
         ).stdout
         for f in files
     )
-    return "MD5=" + hashlib.md5(pcm).hexdigest()
+    return "MD5=" + hashlib.md5(pcm, usedforsecurity=False).hexdigest()
 
 
 @pytest.fixture

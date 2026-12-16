@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+from argparse import Namespace
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -31,6 +32,7 @@ from ..jobs import Job, newest_mtime, print_failures, run_jobs
 from ..library.duplicates import similar_titles, title_key
 from ..metadata import author_sort, clean_title
 from ..net import http_get
+from ..output import say, warn
 from ..probe import audit_probe
 from ..util import (
     PLACEHOLDER_RE,
@@ -42,9 +44,7 @@ from ..util import (
     norm,
     pmap,
     run,
-    say,
     split_long_chapters,
-    warn,
     without_collection,
 )
 
@@ -362,7 +362,7 @@ def rewrite_mp4(
             raise
 
 
-def apply_fill(f: Fill, root: Path, args) -> Path | None:
+def apply_fill(f: Fill, root: Path, args: Namespace) -> Path | None:
     """Fill one book; returns the file changed."""
     try:
         return _apply_fill(f, root, args)
@@ -392,7 +392,7 @@ def image_px(data: bytes) -> int:
     return max((int(x) for x in re.findall(r"\d+", out)), default=0)
 
 
-def _apply_fill(f: Fill, root: Path, args) -> Path | None:
+def _apply_fill(f: Fill, root: Path, args: Namespace) -> Path | None:
     assert f.edition is not None  # only books with an edition are filled
     chapters = None
     if f.chapters and f.audible:
@@ -548,7 +548,7 @@ def edition_elsewhere(f: Fill, titles: dict[str, set[Path]]) -> Path | None:
 
 
 def run_fill(
-    books: list[LibBook], root: Path, args, library: list[LibBook] | None = None
+    books: list[LibBook], root: Path, args: Namespace, library: list[LibBook] | None = None
 ) -> tuple[list[Fill], list[str]]:
     """Fill the books that want it; library is every book (not only those
     --only picked), for edition_elsewhere."""

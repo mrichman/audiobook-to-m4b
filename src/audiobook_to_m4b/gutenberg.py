@@ -27,7 +27,9 @@ HEADING_RE = re.compile(
 
 def gutenberg_id(title: str, author: str) -> str | None:
     query = urllib.parse.urlencode({"query": f"{norm(title)} {norm(author)}".strip()})
-    root = ElementTree.fromstring(
+    # Expat (2.4.1+, which Python requires) refuses entity expansion attacks,
+    # and ElementTree never fetches external entities.
+    root = ElementTree.fromstring(  # noqa: S314
         http_get(f"https://www.gutenberg.org/ebooks/search.opds/?{query}")
     )
     atom = "{http://www.w3.org/2005/Atom}"

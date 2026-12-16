@@ -16,6 +16,8 @@ from audiobook_to_m4b.audiobookshelf import (
     abs_sync_chapters,
 )
 
+pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
+
 
 def chaptered(make_tone, out, titles: list[str], dur: float = 12):
     """An AAC .m4b with evenly spaced chapters."""

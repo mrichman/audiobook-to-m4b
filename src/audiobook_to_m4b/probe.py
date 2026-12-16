@@ -1,11 +1,11 @@
 """A quick ffprobe of a finished or library file."""
 
-import json
 import re
 from pathlib import Path
 
 from .discovery import is_video, picture_stream
-from .util import first, run, tags_of
+from .media import probe_file
+from .util import first, tags_of
 
 DAMAGED_RE = re.compile(
     r"(?i)moov atom not found|invalid data found|truncat|"
@@ -14,20 +14,8 @@ DAMAGED_RE = re.compile(
 
 
 def audit_probe(path: Path) -> dict:
-    out = run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-            "-show_chapters",
-            str(path),
-        ]
-    )
-    info = json.loads(out.stdout or "{}")
+    pr = probe_file(path, errors_only=True)
+    info = pr.info
     streams = info.get("streams", [])
     audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
     pic = picture_stream(streams)
@@ -51,12 +39,10 @@ def audit_probe(path: Path) -> dict:
         "rate": int(audio.get("sample_rate") or 0),
         "channels": int(audio.get("channels") or 0),
         "video": is_video(streams),
-        "ok": out.returncode == 0,
+        "ok": pr.ok,
         # The file is there but broken, e.g. a download cut short (no moov atom).
-        "damaged": out.returncode != 0 and path.exists() and bool(DAMAGED_RE.search(out.stderr)),
+        "damaged": not pr.ok and path.exists() and bool(DAMAGED_RE.search(pr.stderr)),
         "error": (
-            out.stderr.strip().splitlines()[-1].replace(f"{path}: ", "")
-            if out.stderr.strip()
-            else ""
+            pr.stderr.strip().splitlines()[-1].replace(f"{path}: ", "") if pr.stderr.strip() else ""
         ),
     }

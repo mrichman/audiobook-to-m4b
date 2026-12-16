@@ -4,14 +4,16 @@ import re
 import subprocess
 import sys
 import threading
+from argparse import Namespace
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 lazy from collections import deque
 
-from . import util
+from . import output
 from .constants import APPLE_PLAYABLE, COPY_MUXER
-from .util import Traced, die, note, run, warn
+from .output import note, warn
+from .util import Traced, die, run
 
 if TYPE_CHECKING:
     import io
@@ -121,11 +123,11 @@ def _pipe_ffmpeg(proc: subprocess.Popen, echo: bool = True) -> tuple[int, int, l
             for ln in kept
             if not ln.endswith(b"\r") and (t := ln.decode("utf-8", "replace").strip())
         )
-        if echo and not util.quiet:
+        if echo and not output.quiet:
             out.write(b"".join(kept))
             out.flush()
     if buf and keep(buf):
-        if echo and not util.quiet:
+        if echo and not output.quiet:
             out.write(buf)
             out.flush()
         if t := buf.decode("utf-8", "replace").strip():
@@ -276,7 +278,7 @@ class AudioPlan:
     channels: int = 0
 
 
-def plan_audio(tracks: list[Track], args) -> AudioPlan:
+def plan_audio(tracks: list[Track], args: Namespace) -> AudioPlan:
     t0 = tracks[0]
     blocker = copy_blocker(tracks)
     mode = args.audio

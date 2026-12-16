@@ -1,14 +1,16 @@
 """Moving replaced and source files out of the way."""
 
+import contextlib
 import json
 import shutil
 import threading
+from argparse import Namespace
 from pathlib import Path
 from typing import TYPE_CHECKING
 lazy import time
 
 from .constants import DISC_RE, LIBRARY_ARCHIVE
-from .util import warn
+from .output import warn
 
 if TYPE_CHECKING:
     from .plan import BookPlan
@@ -81,13 +83,11 @@ def move_into(files: list[Path], dest: Path, base: Path) -> None:
 def remove_empty_dirs(d: Path) -> None:
     for x in d.iterdir():
         if x.is_dir() and DISC_RE.match(x.name):
-            try:
+            with contextlib.suppress(OSError):
                 x.rmdir()
-            except OSError:
-                pass
 
 
-def archive_sources(plan: BookPlan, args) -> Path:
+def archive_sources(plan: BookPlan, args: Namespace) -> Path:
     dest = plan.archive_dir or Path(args.archive_sources).expanduser() / plan.directory.name
     move_into([t.path for t in plan.tracks], dest, plan.source_base or plan.directory)
     remove_empty_dirs(plan.directory)
