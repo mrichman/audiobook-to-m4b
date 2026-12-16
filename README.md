@@ -98,8 +98,9 @@ docker buildx build --platform linux/amd64 -t audiobook-to-m4b --load .
 
 To build for both and push to your registry, use
 `--platform linux/amd64,linux/arm64 --push` with a registry tag instead of
-`--load`. `--build-arg FFMPEG_VERSION=...` picks another FFmpeg, and
-`docker build --target test .` runs the test suite against the image's FFmpeg.
+`--load`. To use another FFmpeg, change the `mwader/static-ffmpeg` tag in the
+Dockerfile's `FROM` line. `docker build --target test .` runs the test suite
+against the image's FFmpeg.
 
 ### Run
 

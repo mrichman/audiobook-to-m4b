@@ -9,22 +9,20 @@
 # Check the image's FFmpeg against the test suite:
 #   docker build --target test .
 
-ARG PYTHON_VERSION=3.15
-ARG UV_VERSION=0.13.8
+# The versions are written in the FROM lines, not ARGs, so Dependabot can
+# propose updates to them.
+FROM ghcr.io/astral-sh/uv:0.13.8 AS uv
 # Static FFmpeg builds (amd64 and arm64). Debian's FFmpeg 7.1 writes MP3 in
 # .m4b (--audio copy) with a wrong length, which the checks then refuse.
-ARG FFMPEG_VERSION=9.1
-
-FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
-FROM mwader/static-ffmpeg:${FFMPEG_VERSION} AS ffmpeg
+FROM mwader/static-ffmpeg:9.1 AS ffmpeg
 
 # Python and FFmpeg: what both the tests and the final image run on.
-FROM python:${PYTHON_VERSION}-slim AS base
+FROM python:3.15-slim AS base
 COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
 ENV PYTHONUNBUFFERED=1
 
 # The program in a virtual environment at /app/.venv, from the lockfile.
-FROM python:${PYTHON_VERSION}-slim AS build
+FROM python:3.15-slim AS build
 COPY --from=uv /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
