@@ -6,7 +6,7 @@ lazy import importlib.metadata
 lazy import tomllib
 
 from .audible import AUDIBLE_DOMAINS
-from .constants import CONFIG_PATH, DEFAULT_ARCHIVE, STATE_DIR
+from .constants import CONFIG_PATH, DEFAULT_ARCHIVE, LIBRARY_ARCHIVE, STATE_DIR
 from .util import warn
 
 
@@ -213,6 +213,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     g.add_argument(
         "--only", metavar="TEXT", help="with --audit: only books whose folder path contains TEXT"
+    )
+    g.add_argument(
+        "--restore",
+        metavar="PATH",
+        help=f"put back what --fix, --clean, --dedupe and the rest moved to {LIBRARY_ARCHIVE}/ "
+        "from PATH (a file or folder as it was in the library, e.g. 'Author/Title', or as it is "
+        f"in {LIBRARY_ARCHIVE}/); with --force, a file there now is archived first",
+    )
+    g.add_argument(
+        "--purge-replaced",
+        type=float,
+        metavar="DAYS",
+        help=f"delete what was moved to {LIBRARY_ARCHIVE}/ more than DAYS ago, asking first "
+        f"unless --yes (failure records in {LIBRARY_ARCHIVE}/_failed/ stay)",
     )
     g.add_argument(
         "--json",
@@ -428,6 +442,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         )
     if args.json:
         args.audit = True
+    if (args.restore or args.purge_replaced is not None) and (args.audit or args.batch):
+        ap.error(
+            "--restore and --purge-replaced work on their own: drop --audit, --batch and the rest"
+        )
+    if args.restore and args.purge_replaced is not None:
+        ap.error("--restore or --purge-replaced, not both")
     if args.audit and (args.batch or args.output or args.output_dir):
         ap.error("--audit works on the library in DIRECTORY; drop --batch/-o/--output-dir")
     if args.jobs < 1:

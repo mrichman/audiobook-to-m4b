@@ -2,7 +2,6 @@
 
 import os
 import re
-import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,7 +9,7 @@ from typing import TYPE_CHECKING
 lazy import difflib
 lazy import time
 
-from ..archive import library_archive, move_into, prepare_archive, remove_empty_dirs
+from ..archive import archive_move, library_archive, move_into, prepare_archive, remove_empty_dirs
 from ..constants import IMAGE_EXTS, MP4_EXTS
 from ..discovery import is_audio, skip_dir
 from ..probe import audit_probe
@@ -275,7 +274,7 @@ def clean_library(hk: Housekeeping, books: list[LibBook], root: Path, args) -> l
             n += 1
         prepare_archive(target.parent)
         try:
-            shutil.move(str(d), str(target))
+            archive_move(d, target)
         except OSError as e:
             problems.append(f"{d.relative_to(root)}: {e}")
     for p in [*hk.junk, *hk.partials]:

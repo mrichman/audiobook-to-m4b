@@ -13,6 +13,7 @@ from .audiobookshelf import abs_scan
 from .batch import run_batch
 from .build import build_book
 from .interactive import run_interactive
+from .library.replaced import run_purge, run_restore
 from .library.run import run_library
 from .options import parse_args
 from .plan import plan_book, print_plan
@@ -56,6 +57,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.jobs > 1 and not args.dry_run:
         sys.stdout, sys.stderr = Routed(sys.stdout), Routed(sys.stderr)
     try:
+        if args.restore:
+            return run_restore(root, args.restore, args)
+        if args.purge_replaced is not None:
+            return run_purge(root, args.purge_replaced, args)
         if args.audit:
             return run_library(root, args)
         if args.batch:

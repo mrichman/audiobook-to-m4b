@@ -326,6 +326,23 @@ library, which Audiobookshelf ignores. With `--abs-scan`, moved, merged and
 deduplicated books keep their listening progress and bookmarks. Use `-n` first
 to see what would change.
 
+Nothing is deleted, so you can always go back, and `_replaced/` grows until you
+empty it:
+
+```sh
+# Put a book back as it was (a path in the library, or in _replaced/)
+audiobook-to-m4b /Volumes/Audiobooks --restore "Ann Lee/Sky"
+# Delete what was archived more than 30 days ago (asks first unless --yes)
+audiobook-to-m4b /Volumes/Audiobooks --purge-replaced 30
+```
+
+If a file is where the old one goes back, `--restore` stops unless you add
+`--force`, which moves the file there now into `_replaced/` first, so a restore
+can be undone the same way. Each move into `_replaced/` is noted in its
+`.moves.jsonl`; files archived before that note existed go back to the same
+path below the library. The failure records in `_replaced/_failed/` are never
+purged.
+
 ### Interactive mode (`-i`)
 
 Asks what to do in the folder (make one book, make every book below it, or check

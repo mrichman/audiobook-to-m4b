@@ -1,7 +1,6 @@
 """Duplicate copies of a book, and keeping the best of them (--dedupe)."""
 
 import re
-import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,7 +12,7 @@ lazy import urllib.error
 lazy import urllib.parse
 lazy import urllib.request
 
-from ..archive import library_archive, move_into, prepare_archive
+from ..archive import archive_move, library_archive, move_into, prepare_archive
 from ..audiobookshelf import abs_item_for, abs_progress
 from ..constants import APPLE_DECODES, LIBRARY_ARCHIVE, MP4_EXTS, PART_RE
 from ..discovery import is_audio
@@ -360,7 +359,7 @@ def drop_copy(c: Copy, books: list[LibBook], root: Path) -> None:
             target = dest.with_name(f"{dest.name} ({n})")
             n += 1
         prepare_archive(target.parent)
-        shutil.move(str(b.folder), str(target))
+        archive_move(b.folder, target)
     else:
         siblings = [x for x in b.folder.iterdir() if x.is_file() and not is_audio(x)]
         title = next(iter(c.keys), c.files[0].stem)
