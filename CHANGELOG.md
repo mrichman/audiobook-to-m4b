@@ -22,6 +22,8 @@ FFmpeg 9.1).
 - `--quiet` prints only warnings, errors and what was done, and
   `--notify-on change|failure|always` says when `--notify` sends.
 - `--debug` (or `AUDIOBOOK_TO_M4B_DEBUG=1`) shows each external command.
+- A warning at startup when `--audio copy` runs with an FFmpeg older than 9.1,
+  which can't keep MP3s as they are.
 - Split books whose parts disagree on narrator, author, publisher, album or
   sample rate aren't joined without `--force`.
 

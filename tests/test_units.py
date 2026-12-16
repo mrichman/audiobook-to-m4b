@@ -814,3 +814,42 @@ def test_config_values_are_converted(tmp_path):
     assert args.collection_folders == ["Star Wars"]
     # The command line still wins.
     assert parse_args(["x", "--config", str(cfg), "--jobs", "1"]).jobs == 1
+
+
+@pytest.mark.parametrize(
+    ("first_line", "version"),
+    [
+        ("ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers", (9, 1)),
+        ("ffmpeg version n8.0.1 Copyright (c) 2000-2025", (8, 0)),
+        ("ffmpeg version 7.1.1-1+b1 Copyright (c) 2000-2025", (7, 1)),
+        ("ffmpeg version N-118896-g9f0970ee35 Copyright (c) 2000-2026", None),
+    ],
+)
+def test_ffmpeg_version(monkeypatch, first_line, version):
+    import subprocess
+
+    from audiobook_to_m4b import cli
+
+    done = subprocess.CompletedProcess([], 0, first_line + "\nbuilt with clang\n", "")
+    monkeypatch.setattr(cli, "run", lambda cmd: done)
+    cli.ffmpeg_version.cache_clear()
+    try:
+        assert cli.ffmpeg_version() == version
+    finally:
+        cli.ffmpeg_version.cache_clear()
+
+
+def test_old_ffmpeg_warns_only_for_audio_copy(monkeypatch):
+    from types import SimpleNamespace
+
+    from audiobook_to_m4b import cli
+
+    monkeypatch.setattr(cli, "ffmpeg_version", lambda: (8, 0))
+    warning = cli.ffmpeg_warning(SimpleNamespace(audio="copy"))
+    assert warning and warning.startswith("FFmpeg 8.0 can't keep MP3s as they are")
+    monkeypatch.setattr(cli, "ffmpeg_version", lambda: pytest.fail("ran ffmpeg -version"))
+    assert cli.ffmpeg_warning(SimpleNamespace(audio="auto")) is None
+    monkeypatch.setattr(cli, "ffmpeg_version", lambda: (9, 1))
+    assert cli.ffmpeg_warning(SimpleNamespace(audio="copy")) is None
+    monkeypatch.setattr(cli, "ffmpeg_version", lambda: None)  # a development build
+    assert cli.ffmpeg_warning(SimpleNamespace(audio="copy")) is None

@@ -33,7 +33,8 @@ Audiobookshelf library and fix what it finds.
 - [FFmpeg](https://ffmpeg.org/) 9.1 or newer (`ffmpeg` and `ffprobe` on your
   `PATH`). Older versions work except for keeping MP3s as they are
   (`--audio copy`): 9.0 writes uneven timestamps, and 8.0 and 7.1 write a file
-  whose length is wrong, which the checks then refuse.
+  whose length is wrong, which the checks then refuse. The program warns at
+  startup when `--audio copy` runs with an FFmpeg older than 9.1.
 - Optional: [OpenAI Whisper](https://github.com/openai/whisper) (the `whisper`
   command), for `--chapter-titles narration` and for matching an Audible edition
   by its opening credits. Its model is downloaded on first use.

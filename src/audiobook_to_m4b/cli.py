@@ -1,5 +1,7 @@
 """The entry point: run a book, a batch, a library or interactive mode."""
 
+import functools
+import re
 import shutil
 import signal
 import sys
@@ -18,11 +20,37 @@ from .library.run import run_library
 from .options import parse_args
 from .plan import plan_book, print_plan
 from .routing import Routed
-from .util import COLLECTIONS, BookError
+from .util import COLLECTIONS, BookError, run, warn
 
 
 def _terminated(signum, frame) -> None:
     raise KeyboardInterrupt  # clean up as for Ctrl-C: no partial files, no stray ffmpeg
+
+
+FFMPEG_FOR_MP3_COPY = (9, 1)
+
+
+@functools.cache
+def ffmpeg_version() -> tuple[int, int] | None:
+    """FFmpeg's release number; None for a development build ("N-12345-g...")."""
+    first = (run(["ffmpeg", "-version"]).stdout or "").partition("\n")[0]
+    m = re.match(r"ffmpeg version n?(\d+)\.(\d+)", first)
+    return (int(m[1]), int(m[2])) if m else None
+
+
+def ffmpeg_warning(args) -> str | None:
+    """Older FFmpeg keeps MP3s in an .m4b (--audio copy) with uneven timestamps
+    (9.0) or a wrong length (8.0, 7.1), and the checks then refuse the build."""
+    if args.audio != "copy":
+        return None
+    v = ffmpeg_version()
+    if v is None or v >= FFMPEG_FOR_MP3_COPY:
+        return None
+    return (
+        f"FFmpeg {v[0]}.{v[1]} can't keep MP3s as they are: with MP3 sources, --audio copy "
+        "builds fail their checks. Install FFmpeg 9.1 or newer, or drop --audio copy "
+        "(MP3s are then encoded to lossless ALAC)"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -39,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
         if not shutil.which(tool):
             print(f"error: {tool} not found on PATH", file=sys.stderr)
             return 1
+    if msg := ffmpeg_warning(args):
+        warn(msg)
     root = Path(args.directory).expanduser().resolve()
     if not root.is_dir():
         print(f"error: {root} is not a directory", file=sys.stderr)
