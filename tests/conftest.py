@@ -36,6 +36,13 @@ def patch_all(monkeypatch):
     return patch
 
 
+@pytest.fixture(autouse=True)
+def own_state_dir(tmp_path, patch_all):
+    """Failure records, build logs and caches go to the test's folder, not
+    ~/.local/state, where they'd mix with the user's own."""
+    patch_all("STATE_DIR", tmp_path / "state")
+
+
 def ffmpeg(*args: str) -> None:
     subprocess.run(["ffmpeg", "-v", "error", "-y", *args], check=True)
 
