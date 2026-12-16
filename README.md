@@ -1,7 +1,7 @@
-# <img src="assets/logo.svg" alt="audiobook-to-m4b" width="450">
+# <img src="https://raw.githubusercontent.com/mrichman/audiobook-to-m4b/main/assets/logo.svg" alt="audiobook-to-m4b" width="450">
 
 [![CI](https://github.com/mrichman/audiobook-to-m4b/actions/workflows/ci.yml/badge.svg)](https://github.com/mrichman/audiobook-to-m4b/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/mrichman/audiobook-to-m4b/blob/main/LICENSE)
 [![Python 3.15+](https://img.shields.io/badge/python-3.15%2B-blue.svg)](https://www.python.org/downloads/)
 [![FFmpeg 9.1+](https://img.shields.io/badge/FFmpeg-9.1%2B-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
@@ -48,17 +48,21 @@ brew install openai-whisper   # optional
 ## Install
 
 ```sh
-uv tool install git+https://github.com/mrichman/audiobook-to-m4b
+uv tool install audiobook-to-m4b
 ```
 
-This puts `audiobook-to-m4b` on your `PATH` in its own environment. To upgrade
-later, run `uv tool upgrade audiobook-to-m4b`.
+This installs the latest release from PyPI and puts `audiobook-to-m4b` on your
+`PATH` in its own environment (uv fetches Python 3.15 if you don't have it). To
+upgrade later, run `uv tool upgrade audiobook-to-m4b`.
 
 To try it without installing:
 
 ```sh
-uvx --from git+https://github.com/mrichman/audiobook-to-m4b audiobook-to-m4b --help
+uvx audiobook-to-m4b --help
 ```
+
+For the newest code on `main` rather than the last release, install
+`git+https://github.com/mrichman/audiobook-to-m4b` instead.
 
 ## Docker
 
@@ -66,7 +70,18 @@ The image holds the program, Python and FFmpeg 9.1, so you need nothing else
 installed. Whisper is not included, so `--chapter-titles narration` and
 matching an Audible edition by its opening credits aren't available in it.
 
-### Build
+Each release is published as a multi-architecture image (linux/amd64 and
+linux/arm64):
+
+```sh
+docker pull ghcr.io/mrichman/audiobook-to-m4b
+```
+
+The examples below use the name `audiobook-to-m4b`; with the published image,
+write `ghcr.io/mrichman/audiobook-to-m4b` instead, or tag it once with
+`docker tag ghcr.io/mrichman/audiobook-to-m4b audiobook-to-m4b`.
+
+### Build it yourself
 
 ```sh
 git clone https://github.com/mrichman/audiobook-to-m4b
@@ -354,6 +369,7 @@ recipes (`just` lists them all):
 | `just cov` | the tests with coverage: missing lines in the terminal, the full report in `htmlcov/` |
 | `just run ARGS` | the program from this checkout |
 | `just sample-library DIR` | a fake library and downloads folder to try it on (below) |
+| `just release X.Y.Z` | sets the version, commits and tags it (see Releasing below) |
 | `just hooks` | lint and format check before each commit (`git commit --no-verify` skips it) |
 | `just docker-build`, `just docker-test` | build the image, and run the tests in it |
 
@@ -380,6 +396,11 @@ quoted so you can paste it into a shell, and how it ended:
 ```
 
 Commands run side by side, so the number pairs each end with its start.
+
+**Releasing.** `just release 0.2.0` sets the version in `pyproject.toml` and
+`uv.lock`, runs `just check`, commits and tags `v0.2.0`. Pushing the tag
+(`git push origin main v0.2.0`) runs the release workflow: the tests, then the
+package to PyPI, the image to ghcr.io and a GitHub release with notes.
 
 **Editor.** `.vscode/` points VS Code and VSCodium at `.venv`, formats with Ruff
 on save, runs the tests in one process so breakpoints work, and recommends the
@@ -415,4 +436,4 @@ scripts/sample_library.py   the fake library for trying changes
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/mrichman/audiobook-to-m4b/blob/main/LICENSE)

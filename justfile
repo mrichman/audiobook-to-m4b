@@ -78,6 +78,24 @@ docker-run dir *args:
     [ -t 0 ] && [ -t 1 ] && tty="-t"
     exec docker run --rm -i $tty --user "$(id -u):$(id -g)" -v "$dir":/books {{ image }} "$@"
 
+# Set the version, commit and tag it, e.g. `just release 0.2.0`; pushing the tag publishes
+release version:
+    #!/bin/sh
+    set -eu
+    if [ -n "$(git status --porcelain)" ]; then
+        echo "commit or stash your changes first" >&2; exit 1
+    fi
+    if [ "$(git branch --show-current)" != main ]; then
+        echo "release from main" >&2; exit 1
+    fi
+    uv version "$1"
+    just check
+    git commit -q -m "Release $1" pyproject.toml uv.lock
+    git tag -a "v$1" -m "audiobook-to-m4b $1"
+    echo
+    echo "Tagged v$1. To publish to PyPI and ghcr.io and make the GitHub release:"
+    echo "  git push origin main v$1"
+
 # Remove build output and caches
 clean:
     rm -rf dist .pytest_cache .ruff_cache htmlcov .coverage

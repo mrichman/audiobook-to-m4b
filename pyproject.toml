@@ -20,6 +20,12 @@ classifiers = [
     "Topic :: Multimedia :: Sound/Audio :: Conversion",
 ]
 
+[project.urls]
+Homepage = "https://github.com/mrichman/audiobook-to-m4b"
+Issues = "https://github.com/mrichman/audiobook-to-m4b/issues"
+Changelog = "https://github.com/mrichman/audiobook-to-m4b/releases"
+Container = "https://github.com/mrichman/audiobook-to-m4b/pkgs/container/audiobook-to-m4b"
+
 [project.scripts]
 audiobook-to-m4b = "audiobook_to_m4b.cli:main"
 
