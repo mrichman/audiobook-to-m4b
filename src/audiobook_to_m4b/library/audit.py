@@ -497,6 +497,11 @@ def would(books: list[LibBook], splits: Sequence[Split], hk: Housekeeping | None
     return out
 
 
+# --json's layout. Raised when a field is renamed, removed or changes meaning,
+# so scripts reading the output can tell; adding fields doesn't raise it.
+JSON_SCHEMA = 1
+
+
 def audit_json(
     books: list[LibBook],
     root: Path,
@@ -525,6 +530,7 @@ def audit_json(
     authors = {b.folder.relative_to(root).parts[0] for b in books if b.depth >= 1}
     counts = {c: n for c in PROBLEMS if (n := sum(b.has(c) for b in books))}
     return {
+        "schema": JSON_SCHEMA,
         "library": str(root),
         "generated": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "summary": {

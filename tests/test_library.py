@@ -312,6 +312,7 @@ def test_audit_json(run_main, library, capsys):
 
     assert run_main(str(library), "--json") == 0  # --json turns on --audit
     data = json.loads(capsys.readouterr().out)
+    assert data["schema"] == 1
     assert data["library"] == str(library)
     assert data["summary"]["books"] == 4
     assert data["summary"]["problems"]["mp3-in-mp4"] == 3  # Saturn Run, Bo Day, Al Rey

@@ -18,7 +18,7 @@ FFmpeg 9.1).
   `.moves.jsonl`.
 - `--audit --deep` decodes every file to the end, finding audio that stops
   short or frames the decoder rejects; results are remembered between runs.
-- `--json` prints the audit as JSON.
+- `--json` prints the audit as JSON, with a `schema` number for its layout.
 - `--quiet` prints only warnings, errors and what was done, and
   `--notify-on change|failure|always` says when `--notify` sends.
 - `--debug` (or `AUDIOBOOK_TO_M4B_DEBUG=1`) shows each external command.

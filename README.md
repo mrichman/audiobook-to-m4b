@@ -315,7 +315,8 @@ Then, if you ask:
 
 `--json` prints the report as JSON instead (each book with its problems, split
 books, duplicates, leftovers, and what `--fix`, `--organize` and `--clean` would
-do), to track a library over time or feed a dashboard:
+do), to track a library over time or feed a dashboard. Its `schema` number goes
+up only when a field is renamed, removed or changes meaning:
 
 ```sh
 audiobook-to-m4b /Volumes/Audiobooks --json | jq '.summary.problems'
