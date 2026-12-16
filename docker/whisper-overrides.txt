@@ -1,0 +1,2 @@
+# Triton runs Whisper's GPU kernels; on a CPU it's never used, and it's ~250 MB.
+triton ; sys_platform == "never"

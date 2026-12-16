@@ -1,5 +1,6 @@
 # Weekly pull requests for newer GitHub Actions, Python packages (uv.lock) and
-# the Dockerfile's base images (uv, static FFmpeg, Python).
+# the Dockerfile's base images (uv, static FFmpeg, Python), and the Whisper
+# image's packages (docker/whisper-requirements.txt).
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -22,4 +23,11 @@ updates:
       interval: weekly
     groups:
       images:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /docker
+    schedule:
+      interval: weekly
+    groups:
+      whisper:
         patterns: ["*"]

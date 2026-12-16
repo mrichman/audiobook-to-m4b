@@ -60,6 +60,10 @@ install:
 docker-build *args:
     docker build -t {{ image }} "$@" .
 
+# Build the image with Whisper (for --chapter-titles narration) as audiobook-to-m4b:whisper
+docker-build-whisper *args:
+    docker build --target whisper -t {{ image }}:whisper "$@" .
+
 # Run the test suite inside the image, against its FFmpeg
 docker-test *args:
     docker build --target test "$@" .

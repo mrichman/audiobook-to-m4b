@@ -65,18 +65,42 @@ uvx audiobook-to-m4b --help
 For the newest code on `main` rather than the last release, install
 `git+https://github.com/mrichman/audiobook-to-m4b` instead.
 
+### Check where a release came from
+
+The release workflow signs an attestation for each file it publishes, saying
+which commit and workflow built it. With the [GitHub CLI](https://cli.github.com/)
+you can check a downloaded wheel or a published image against it:
+
+```sh
+gh attestation verify audiobook_to_m4b-0.2.0-py3-none-any.whl --repo mrichman/audiobook-to-m4b
+gh attestation verify oci://ghcr.io/mrichman/audiobook-to-m4b:0.2.0 --repo mrichman/audiobook-to-m4b
+```
+
+PyPI shows its own attestations for the package on its project page, and the
+images also carry an SBOM.
+
 ## Docker
 
 The image holds the program, Python and FFmpeg 9.1, so you need nothing else
-installed. Whisper is not included, so `--chapter-titles narration` and
-matching an Audible edition by its opening credits aren't available in it.
-
-Each release is published as a multi-architecture image (linux/amd64 and
-linux/arm64):
+installed. Each release is published as a multi-architecture image (linux/amd64
+and linux/arm64):
 
 ```sh
 docker pull ghcr.io/mrichman/audiobook-to-m4b
 ```
+
+The default image leaves out Whisper, so `--chapter-titles narration` and
+matching an Audible edition by its opening credits aren't available in it. For
+those, use the `whisper` tag (or `0.2.0-whisper` for a given release). It adds
+Whisper with a CPU-only PyTorch, so it's about 1.2 GB bigger:
+
+```sh
+docker pull ghcr.io/mrichman/audiobook-to-m4b:whisper
+```
+
+Whisper downloads its model into `/home/abook/.cache/whisper` the first time it
+runs; mount a volume on `/home/abook` (see
+[below](#keep-settings-and-state-between-runs)) so it's downloaded only once.
 
 The examples below use the name `audiobook-to-m4b`; with the published image,
 write `ghcr.io/mrichman/audiobook-to-m4b` instead, or tag it once with
@@ -88,6 +112,7 @@ write `ghcr.io/mrichman/audiobook-to-m4b` instead, or tag it once with
 git clone https://github.com/mrichman/audiobook-to-m4b
 cd audiobook-to-m4b
 docker build -t audiobook-to-m4b .
+docker build --target whisper -t audiobook-to-m4b:whisper .   # with Whisper
 ```
 
 The image is built for the machine you build it on. To build for another
@@ -408,6 +433,7 @@ recipes (`just` lists them all):
 | `just release X.Y.Z` | sets the version, commits and tags it (see Releasing below) |
 | `just hooks` | lint and format check before each commit (`git commit --no-verify` skips it) |
 | `just docker-build`, `just docker-test` | build the image, and run the tests in it |
+| `just docker-build-whisper` | build the image with Whisper, as `audiobook-to-m4b:whisper` |
 
 **Trying changes on a library.** `just sample-library /tmp/abooks` makes
 `/tmp/abooks/library`, with one book for most problems `--audit` reports (MP3
@@ -443,8 +469,9 @@ as you make it. `just release 0.2.0` runs `just check`, turns "Unreleased" into
 "0.2.0" with today's date (refusing if it's empty), sets the version in
 `pyproject.toml` and `uv.lock`, commits and tags `v0.2.0`. Pushing the tag
 (`git push origin main v0.2.0`) runs the release workflow: the tests on Linux
-and macOS, then the package to PyPI, the image to ghcr.io, and a GitHub
-release whose notes are that changelog section.
+and macOS, then the package to PyPI, the images (with and without Whisper) to
+ghcr.io, each with a signed attestation, and a GitHub release whose notes are
+that changelog section.
 
 **Editor.** `.vscode/` points VS Code and VSCodium at `.venv`, formats with Ruff
 on save, runs the tests in one process so breakpoints work, and recommends the

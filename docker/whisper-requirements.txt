@@ -1,0 +1,5 @@
+# OpenAI Whisper for the image's whisper variant (docker build --target whisper).
+# PyTorch comes from its CPU-only index (see the Dockerfile); Dependabot keeps
+# these pins current.
+openai-whisper==20250625
+torch==2.15.0

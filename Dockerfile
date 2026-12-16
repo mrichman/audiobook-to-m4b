@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 #
 # audiobook-to-m4b with FFmpeg. Whisper (narration titles, credit matching)
-# is not included.
+# is in the "whisper" target only.
 #
 #   docker build -t audiobook-to-m4b .
+#   docker build --target whisper -t audiobook-to-m4b:whisper .
 #   docker run --rm -v "$PWD":/books audiobook-to-m4b --dry-run
 #
 # Check the image's FFmpeg against the test suite:
@@ -47,7 +48,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked \
     && uv run --no-sync pytest -p no:cacheprovider
 
-FROM base
+# The image: the program, Python and FFmpeg.
+FROM base AS app
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH
 # The program keeps its config, logs, failure record and lookup cache under
@@ -57,3 +59,26 @@ ENV HOME=/home/abook
 RUN mkdir -p -m 1777 "$HOME" "$HOME/.config" "$HOME/.local/state" /books
 WORKDIR /books
 ENTRYPOINT ["audiobook-to-m4b"]
+
+# OpenAI Whisper in a virtual environment of its own, on PyTorch's CPU-only
+# wheels (the CUDA ones are gigabytes larger and need no GPU here).
+FROM python:3.15-slim AS whisper-build
+COPY --from=uv /uv /bin/uv
+ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+COPY docker/whisper-requirements.txt docker/whisper-overrides.txt /tmp/
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv venv /opt/whisper \
+    && uv pip install --python /opt/whisper/bin/python \
+        -r /tmp/whisper-requirements.txt --override /tmp/whisper-overrides.txt \
+        --index-url https://download.pytorch.org/whl/cpu \
+        --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match
+
+# docker build --target whisper: the image with Whisper too, for
+# --chapter-titles narration and matching an Audible edition by its opening
+# credits. The model is downloaded to $HOME/.cache/whisper on first use.
+FROM app AS whisper
+COPY --from=whisper-build /opt/whisper /opt/whisper
+RUN ln -s /opt/whisper/bin/whisper /usr/local/bin/whisper
+
+# The default target: the image without Whisper.
+FROM app

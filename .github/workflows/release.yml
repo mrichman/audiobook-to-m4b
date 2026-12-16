@@ -1,11 +1,17 @@
 # On a version tag (v0.2.0; `just release 0.2.0` makes one): test on Linux and
-# macOS, then publish the package to PyPI and a linux/amd64 + linux/arm64 image
-# to ghcr.io, then make a GitHub release with the wheel and sdist, its notes
-# taken from CHANGELOG.md.
+# macOS, then publish the package to PyPI and linux/amd64 + linux/arm64 images
+# (with and without Whisper) to ghcr.io, then make a GitHub release with the
+# wheel and sdist, its notes taken from CHANGELOG.md.
 #
 # PyPI uses trusted publishing, so no token is stored here: the project on
 # pypi.org lists this repository, release.yml and the "pypi" environment as a
 # trusted publisher.
+#
+# Everything published carries a signed attestation that this workflow built
+# it from the tagged commit: the wheel and sdist (GitHub's attestations, and
+# PyPI's PEP 740 ones) and the image (with its SBOM). To check one:
+#   gh attestation verify audiobook_to_m4b-0.2.0-py3-none-any.whl --repo mrichman/audiobook-to-m4b
+#   gh attestation verify oci://ghcr.io/mrichman/audiobook-to-m4b:0.2.0 --repo mrichman/audiobook-to-m4b
 name: Release
 
 on:
@@ -19,6 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write  # signing the attestation
+      attestations: write
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -32,6 +40,9 @@ jobs:
       - name: Check that CHANGELOG.md has notes for it
         run: python3 scripts/changelog.py notes "${GITHUB_REF_NAME#v}" > /dev/null
       - run: uv build
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*
       - uses: actions/upload-artifact@v7
         with:
           name: dist
@@ -64,16 +75,14 @@ jobs:
       name: pypi
       url: https://pypi.org/project/audiobook-to-m4b/
     permissions:
-      id-token: write  # trusted publishing
+      id-token: write  # trusted publishing, and PyPI's attestations
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          enable-cache: false
-      - run: uv publish --trusted-publishing always dist/*
+      # Not uv publish: this action also makes the PEP 740 attestations PyPI shows.
+      - uses: pypa/gh-action-pypi-publish@release/v1
 
   image:
     needs: [build, test, macos]
@@ -81,6 +90,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v4
@@ -98,15 +109,54 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-      - uses: docker/build-push-action@v7
+      - id: push
+        uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+      # The image with Whisper: 0.2.0-whisper, 0.2-whisper, and whisper (when
+      # the image above got latest).
+      - id: meta-whisper
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},suffix=-whisper
+            type=semver,pattern={{major}}.{{minor}},suffix=-whisper
+            type=raw,value=whisper,enable=${{ contains(steps.meta.outputs.tags, ':latest') }}
+      - id: push-whisper
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: whisper
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta-whisper.outputs.tags }}
+          labels: ${{ steps.meta-whisper.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+          cache-from: |
+            type=gha
+            type=gha,scope=whisper
+          cache-to: type=gha,mode=max,scope=whisper
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.push-whisper.outputs.digest }}
+          push-to-registry: true
 
   release:
     needs: [pypi, image]
