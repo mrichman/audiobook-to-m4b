@@ -289,11 +289,10 @@ def clean_library(hk: Housekeeping, books: list[LibBook], root: Path, args) -> l
         remove_empty_dirs(b.folder)
         changed.append(b.folder)
         say(f"  archived {len(b.leftovers)} source file(s) from {b.folder.relative_to(root)}")
-    # What couldn't be moved shows even with --quiet.
-    (print if problems else say)(
+    say(
         f"  moved {total - len(problems)} item(s)"
         + (f"; {len(problems)} couldn't be moved:" if problems else ""),
-        file=sys.stderr,
+        always=bool(problems),  # what couldn't be moved shows even with --quiet
     )
     for msg in problems[:20]:
         print(f"    {msg}", file=sys.stderr)
