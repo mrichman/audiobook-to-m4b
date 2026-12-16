@@ -10,7 +10,7 @@ builds_at_once = 1  # set by run_jobs (--jobs); read as routing.builds_at_once
 
 class _RoutedBytes:
     def __init__(self, owner: Routed) -> None:
-        self.owner = owner
+        self.owner: Routed = owner
 
     def write(self, b: bytes) -> int:
         log = getattr(ROUTE, "log", None)
@@ -31,8 +31,8 @@ class Routed:
     a build's thread prints goes to its own log; the rest to the terminal."""
 
     def __init__(self, real: TextIO) -> None:
-        self.real = real
-        self.buffer = _RoutedBytes(self)
+        self.real: TextIO = real
+        self.buffer: _RoutedBytes = _RoutedBytes(self)
 
     def write(self, s: str) -> int:
         log = getattr(ROUTE, "log", None)

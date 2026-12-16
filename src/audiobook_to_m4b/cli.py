@@ -3,9 +3,9 @@
 import shutil
 import signal
 import sys
-from argparse import Namespace
 from pathlib import Path
 from types import FrameType
+from typing import TYPE_CHECKING
 lazy import unicodedata
 
 lazy import truststore
@@ -24,15 +24,18 @@ from .plan import plan_book, print_plan
 from .routing import Routed
 from .util import COLLECTIONS, BookError
 
+if TYPE_CHECKING:
+    from .options import Options
 
-def _terminated(signum: int, frame: FrameType | None) -> None:
+
+def _terminated(_signum: int, _frame: FrameType | None) -> None:
     raise KeyboardInterrupt  # clean up as for Ctrl-C: no partial files, no stray ffmpeg
 
 
 FFMPEG_FOR_MP3_COPY = (9, 1)
 
 
-def ffmpeg_warning(args: Namespace) -> str | None:
+def ffmpeg_warning(args: Options) -> str | None:
     """Older FFmpeg keeps MP3s in an .m4b (--audio copy) with uneven timestamps
     (9.0) or a wrong length (8.0, 7.1), and the checks then refuse the build."""
     if args.audio != "copy":

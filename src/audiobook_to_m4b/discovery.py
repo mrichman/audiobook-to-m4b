@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 lazy from fractions import Fraction
 
 from .constants import (
@@ -15,7 +16,7 @@ from .constants import (
     VIDEO_CODECS,
 )
 from .media import packet_ticks, probe_file
-from .util import die, natural_key, tags_of
+from .util import die, json_obj, natural_key, tags_of
 
 
 @dataclass
@@ -41,7 +42,7 @@ class Track:
     def lossless(self) -> bool:
         return self.codec in LOSSLESS_CODECS or self.codec.startswith("pcm_")
 
-    def stream_key(self) -> tuple:
+    def stream_key(self) -> tuple[str, str | None, int | None, int | None]:
         return (self.codec, self.profile, self.sample_rate, self.channels)
 
 
@@ -93,7 +94,7 @@ def find_cover(d: Path) -> Path | None:
 JUNK_MARKER_RE = re.compile(r"(?i)^(?:marker|cue|track)\s*\d+$")
 
 
-def picture_stream(streams: list[dict]) -> dict | None:
+def picture_stream(streams: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The cover picture among a file's streams, if any."""
     return next(
         (
@@ -101,7 +102,7 @@ def picture_stream(streams: list[dict]) -> dict | None:
             for s in streams
             if s.get("codec_type") == "video"
             and (
-                (s.get("disposition") or {}).get("attached_pic")
+                json_obj(s, "disposition").get("attached_pic")
                 or s.get("codec_name") not in VIDEO_CODECS
             )
         ),
@@ -109,12 +110,12 @@ def picture_stream(streams: list[dict]) -> dict | None:
     )
 
 
-def is_video(streams: list[dict]) -> bool:
+def is_video(streams: list[dict[str, Any]]) -> bool:
     """A moving-picture track, not cover art."""
     return any(
         s.get("codec_type") == "video"
         and s.get("codec_name") in VIDEO_CODECS
-        and not (s.get("disposition") or {}).get("attached_pic")
+        and not json_obj(s, "disposition").get("attached_pic")
         for s in streams
     )
 
@@ -135,7 +136,7 @@ def load_track(p: Path) -> Track:
         (
             float(c["start_time"]),
             float(c["end_time"]),
-            ((c.get("tags") or {}).get("title") or "").strip(),
+            (json_obj(c, "tags").get("title") or "").strip(),
         )
         for c in info.get("chapters", [])
     ]

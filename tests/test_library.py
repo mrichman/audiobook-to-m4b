@@ -3,12 +3,13 @@ and carrying Audiobookshelf progress across moves (fake server)."""
 
 import subprocess
 from pathlib import Path
+from typing import Any, override
 
 import pytest
-from mutagen.mp4 import MP4
+from conftest import FFprobe, MakeTone, RunMain, mp4_tags
 
 from audiobook_to_m4b.audiobookshelf import AbsServer
-from audiobook_to_m4b.library.audit import audit_library
+from audiobook_to_m4b.library.audit import LibBook, audit_library
 from audiobook_to_m4b.library.organize import abs_capture, abs_carry_over, do_moves, plan_moves
 from audiobook_to_m4b.metadata import write_extra_atoms
 from audiobook_to_m4b.options import parse_args
@@ -16,7 +17,7 @@ from audiobook_to_m4b.plan import existing_copy, output_for
 
 
 def tagged(
-    make_tone,
+    make_tone: MakeTone,
     out: Path,
     *,
     title: str,
@@ -50,7 +51,7 @@ def tagged(
 
 
 @pytest.fixture
-def library(tmp_path, make_tone):
+def library(tmp_path: Path, make_tone: MakeTone) -> Path:
     """A small library with one of each problem."""
     root = tmp_path / "Audiobooks"
     # Loose in the author folder, MP3 inside .m4b (like Saturn Run was).
@@ -90,13 +91,13 @@ def library(tmp_path, make_tone):
     return root
 
 
-def codes(books, root, rel):
+def codes(books: list[LibBook], root: Path, rel: str):
     b = next(b for b in books if b.folder == root / rel)
     return {c for c, _ in b.problems}
 
 
 @pytest.mark.ffmpeg
-def test_audit_finds_each_problem(library):
+def test_audit_finds_each_problem(library: Path):
     books = audit_library(library)
     folders = {b.folder.relative_to(library).as_posix() for b in books}
     assert folders == {"John Sandford", "Ann Lee/Sky", "Bo Day", "Al Rey/Space"}
@@ -109,7 +110,9 @@ def test_audit_finds_each_problem(library):
 
 
 @pytest.mark.ffmpeg
-def test_audit_changes_nothing(run_main, library, capsys):
+def test_audit_changes_nothing(
+    run_main: RunMain, library: Path, capsys: pytest.CaptureFixture[str]
+):
     before = sorted(p.relative_to(library) for p in library.rglob("*"))
     assert run_main(str(library), "--audit") == 0
     assert sorted(p.relative_to(library) for p in library.rglob("*")) == before
@@ -119,7 +122,7 @@ def test_audit_changes_nothing(run_main, library, capsys):
 
 
 @pytest.mark.ffmpeg
-def test_organize_dry_run_then_real(run_main, library):
+def test_organize_dry_run_then_real(run_main: RunMain, library: Path):
     assert run_main(str(library), "--audit", "--organize", "-n") == 0
     assert (library / "John Sandford" / "Saturn Run (Unabridged).m4b").exists()
     assert run_main(str(library), "--audit", "--organize") == 0
@@ -130,7 +133,7 @@ def test_organize_dry_run_then_real(run_main, library):
 
 
 @pytest.mark.ffmpeg
-def test_fix_converts_in_place_and_archives(run_main, library, ffprobe):
+def test_fix_converts_in_place_and_archives(run_main: RunMain, library: Path, ffprobe: FFprobe):
     assert run_main(str(library), "--audit", "--fix", "all") == 0
     saturn = library / "John Sandford" / "Saturn Run (Unabridged).m4b"
     assert (
@@ -157,12 +160,12 @@ def test_fix_converts_in_place_and_archives(run_main, library, ffprobe):
 
 
 @pytest.mark.ffmpeg
-def test_fix_playback_only_leaves_mp3_folders(run_main, library):
+def test_fix_playback_only_leaves_mp3_folders(run_main: RunMain, library: Path):
     assert run_main(str(library), "--audit", "--fix", "--limit", "1") == 0
     assert (library / "Ann Lee" / "Sky" / "CD1" / "01.mp3").exists()
 
 
-def test_layout_author_title(tmp_path):
+def test_layout_author_title(tmp_path: Path):
     args = parse_args(
         ["x", "--config", "/nonexistent", "--output-dir", str(tmp_path), "--layout", "author-title"]
     )
@@ -174,7 +177,12 @@ def test_layout_author_title(tmp_path):
 
 @pytest.mark.ffmpeg
 def test_existing_copy_is_replaced_in_place(
-    run_main, library, tmp_path, make_tone, ffprobe, capsys
+    run_main: RunMain,
+    library: Path,
+    tmp_path: Path,
+    make_tone: MakeTone,
+    ffprobe: FFprobe,
+    capsys: pytest.CaptureFixture[str],
 ):
     src = tmp_path / "Downloads" / "John Sandford, Ctein - Saturn Run (Unabridged)"
     src.mkdir(parents=True)
@@ -199,7 +207,7 @@ def test_existing_copy_is_replaced_in_place(
 
 
 @pytest.mark.ffmpeg
-def test_existing_folder_of_mp3s_is_replaced(library):
+def test_existing_folder_of_mp3s_is_replaced(library: Path):
     found = existing_copy(library, "Sky", "Ann Lee")
     assert found is not None
     out, replaces = found
@@ -209,15 +217,18 @@ def test_existing_folder_of_mp3s_is_replaced(library):
 
 
 @pytest.mark.ffmpeg
-def test_progress_follows_a_moved_book(library, monkeypatch):
+def test_progress_follows_a_moved_book(library: Path, monkeypatch: pytest.MonkeyPatch):
     books = audit_library(library)
     moves, _ = plan_moves(books, library)
     saturn = next(mv for mv in moves if mv.title.startswith("Saturn"))
-    calls = []
-    items = {"old": {"id": "old", "relPath": "John Sandford", "isFile": False}}
+    calls: list[tuple[str, str, dict[str, Any] | None]] = []
+    items: dict[str, dict[str, Any]] = {
+        "old": {"id": "old", "relPath": "John Sandford", "isFile": False}
+    }
 
     class Fake(AbsServer):
-        def get(self, path, **params):
+        @override
+        def get(self, path: str, *, timeout: float = 60, **params: str) -> dict[str, Any]:
             if path == "/api/me":
                 return {"bookmarks": [{"libraryItemId": "old", "time": 42, "title": "here"}]}
             if path.endswith("/search"):
@@ -234,13 +245,16 @@ def test_progress_follows_a_moved_book(library, monkeypatch):
             it["isMissing"] = item_id == "old" and "new" in items
             return it
 
-        def request(self, method, path, body=None):
+        @override
+        def request(
+            self, method: str, path: str, body: dict[str, Any] | None = None
+        ) -> dict[str, Any]:
             calls.append((method, path, body))
             return {}
 
     srv = Fake("http://abs", {}, {"id": "lib"})
     abs_capture(srv, [saturn])
-    assert saturn.old_item["id"] == "old" and saturn.bookmarks
+    assert saturn.old_item and saturn.old_item["id"] == "old" and saturn.bookmarks
     do_moves([saturn])
     items["new"] = {"id": "new", "relPath": "John Sandford/Saturn Run", "isFile": False}
     monkeypatch.setattr("time.sleep", lambda s: None)
@@ -255,7 +269,9 @@ def test_progress_follows_a_moved_book(library, monkeypatch):
 
 
 @pytest.mark.ffmpeg
-def test_audit_flags_imply_audit(run_main, library, capsys):
+def test_audit_flags_imply_audit(
+    run_main: RunMain, library: Path, capsys: pytest.CaptureFixture[str]
+):
     # --fix (like --organize, --clean, --dedupe, --fill) audits the library by itself.
     assert run_main(str(library), "--fix", "--dry-run") == 0
     assert "Reading the library at" in capsys.readouterr().err
@@ -263,24 +279,26 @@ def test_audit_flags_imply_audit(run_main, library, capsys):
 
 
 @pytest.mark.ffmpeg
-def test_mp4_tags_survive_fix(run_main, library):
+def test_mp4_tags_survive_fix(run_main: RunMain, library: Path):
     write_extra_atoms(
         library / "John Sandford" / "Saturn Run (Unabridged).m4b", {"narrator": "Eric Conger"}
     )
     assert run_main(str(library), "--audit", "--fix") == 0
-    tags = MP4(str(library / "John Sandford" / "Saturn Run (Unabridged).m4b")).tags
+    tags = mp4_tags(library / "John Sandford" / "Saturn Run (Unabridged).m4b")
     assert tags["\xa9nrt"] == ["Eric Conger"]
 
 
 @pytest.mark.ffmpeg
-def test_only_limits_organize_to_matching_folders(run_main, library):
+def test_only_limits_organize_to_matching_folders(run_main: RunMain, library: Path):
     assert run_main(str(library), "--audit", "--organize", "--only", "sandford") == 0
     assert (library / "John Sandford" / "Saturn Run").is_dir()
     assert (library / "Bo Day" / "One.m4b").exists()
 
 
 @pytest.mark.ffmpeg
-def test_audit_collection_folder_and_title_junk(run_main, tmp_path, make_tone, capsys):
+def test_audit_collection_folder_and_title_junk(
+    run_main: RunMain, tmp_path: Path, make_tone: MakeTone, capsys: pytest.CaptureFixture[str]
+):
     root = tmp_path / "Audiobooks"
     sw = root / "Star Wars" / "01. Kenobi"
     sw.mkdir(parents=True)
@@ -306,7 +324,9 @@ def test_audit_collection_folder_and_title_junk(run_main, tmp_path, make_tone, c
 
 
 @pytest.mark.ffmpeg
-def test_fix_leaves_loose_files_for_organize(run_main, tmp_path, make_tone, ffprobe):
+def test_fix_leaves_loose_files_for_organize(
+    run_main: RunMain, tmp_path: Path, make_tone: MakeTone, ffprobe: FFprobe
+):
     """Loose MP3s would be named after the folder they're in: organized first."""
     root = tmp_path / "Audiobooks"
     (root / "Cy Moor").mkdir(parents=True)
@@ -321,7 +341,7 @@ def test_fix_leaves_loose_files_for_organize(run_main, tmp_path, make_tone, ffpr
 
 
 @pytest.mark.ffmpeg
-def test_audit_json(run_main, library, capsys):
+def test_audit_json(run_main: RunMain, library: Path, capsys: pytest.CaptureFixture[str]):
     import json
 
     assert run_main(str(library), "--json") == 0  # --json turns on --audit
@@ -340,7 +360,7 @@ def test_audit_json(run_main, library, capsys):
 
 
 @pytest.mark.ffmpeg
-def test_json_refuses_changes(run_main, library, capsys):
+def test_json_refuses_changes(run_main: RunMain, library: Path, capsys: pytest.CaptureFixture[str]):
     with pytest.raises(SystemExit):
         run_main(str(library), "--json", "--fix")
     assert "--json only reports" in capsys.readouterr().err

@@ -2,7 +2,6 @@
 
 import json
 import sys
-from argparse import Namespace
 from pathlib import Path
 from typing import TYPE_CHECKING
 lazy import time
@@ -36,9 +35,10 @@ if TYPE_CHECKING:
     from ..library.fill import Fill
     from ..library.organize import Move
     from ..library.splits import Split
+    from ..options import Options
 
 
-def run_library(root: Path, args: Namespace) -> int:
+def run_library(root: Path, args: Options) -> int:
     books = library = audit_library(root)
     if args.only:
         want = args.only.casefold()
@@ -151,7 +151,7 @@ def run_library(root: Path, args: Namespace) -> int:
                     warn(f"Audiobookshelf request failed ({e}); progress won't be carried over")
             return merge_split(sp, root, args)
 
-        jobs = []
+        jobs: list[Job] = []
         for sp in merges:
             parts = [b for _, b in sp.parts]
             secs = sum(b.seconds for b in parts)

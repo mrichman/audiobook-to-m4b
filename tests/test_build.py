@@ -3,9 +3,10 @@
 import itertools
 import subprocess
 from pathlib import Path
+from typing import Any, override
 
 import pytest
-from mutagen.mp4 import MP4
+from conftest import FFprobe, MakeCover, MakeTone, RunMain, mp4_tags
 
 from audiobook_to_m4b.audiobookshelf import AbsServer, abs_sync_chapters
 from audiobook_to_m4b.metadata import write_extra_atoms
@@ -62,7 +63,7 @@ def concat_md5(files: list[Path], tmp: Path) -> str:
 
 
 @pytest.fixture
-def mp3_book(tmp_path, make_tone, make_cover):
+def mp3_book(tmp_path: Path, make_tone: MakeTone, make_cover: MakeCover) -> Path:
     d = tmp_path / "Jane Author - Test Book"
     d.mkdir()
     make_tone(d / "01 Part One.mp3", *FILE1)
@@ -72,7 +73,9 @@ def mp3_book(tmp_path, make_tone, make_cover):
     return d
 
 
-def test_mp3_to_alac_is_lossless_and_apple_ready(mp3_book, run_main, ffprobe, tmp_path):
+def test_mp3_to_alac_is_lossless_and_apple_ready(
+    mp3_book: Path, run_main: RunMain, ffprobe: FFprobe, tmp_path: Path
+):
     assert (
         run_main(
             str(mp3_book), "--narrator", "Some Reader", "--series", "Tests", "--series-part", "2"
@@ -87,14 +90,16 @@ def test_mp3_to_alac_is_lossless_and_apple_ready(mp3_book, run_main, ffprobe, tm
     assert any(s.get("disposition", {}).get("attached_pic") for s in streams), "cover"
     assert [c["tags"]["title"] for c in info["chapters"]] == ["01 Part One", "02 Part Two"]
     assert pcm_md5(out) == concat_md5(sorted(mp3_book.glob("*.mp3")), tmp_path)
-    tags = MP4(str(out)).tags
+    tags = mp4_tags(out)
     assert tags["\xa9nrt"] == ["Some Reader"]
     assert tags["\xa9mvn"] == ["Tests"] and tags["\xa9mvi"] == [2]
     assert tags["soar"] == ["Author, Jane"]
     assert tags["stik"] == [2]
 
 
-def test_mp3_copy_keeps_packets_and_steady_timestamps(mp3_book, run_main, ffprobe):
+def test_mp3_copy_keeps_packets_and_steady_timestamps(
+    mp3_book: Path, run_main: RunMain, ffprobe: FFprobe
+):
     assert run_main(str(mp3_book), "--audio", "copy") == 0
     out = mp3_book / "Test Book.m4b"
     assert (
@@ -122,7 +127,7 @@ def test_mp3_copy_keeps_packets_and_steady_timestamps(mp3_book, run_main, ffprob
     assert len(steps) == 1, f"irregular packet timestamps: {sorted(steps)[:5]}"
 
 
-def test_silence_chapters_carry_across_files(mp3_book, run_main, ffprobe):
+def test_silence_chapters_carry_across_files(mp3_book: Path, run_main: RunMain, ffprobe: FFprobe):
     assert run_main(str(mp3_book), "--chapters", "silence") == 0
     starts = [float(c["start_time"]) for c in ffprobe(mp3_book / "Test Book.m4b")["chapters"]]
     # File 1 ends mid-tone, so its second chapter runs on into file 2; the
@@ -132,7 +137,9 @@ def test_silence_chapters_carry_across_files(mp3_book, run_main, ffprobe):
     assert starts[2] == pytest.approx(55 + 24.5, abs=0.5)
 
 
-def test_chapter_titles_from_file(mp3_book, run_main, ffprobe, tmp_path):
+def test_chapter_titles_from_file(
+    mp3_book: Path, run_main: RunMain, ffprobe: FFprobe, tmp_path: Path
+):
     names = tmp_path / "titles.txt"
     names.write_text("Beginning\n\nMiddle\nEnd\n")
     assert run_main(str(mp3_book), "--chapters", "silence", "--chapter-titles", str(names)) == 0
@@ -141,7 +148,7 @@ def test_chapter_titles_from_file(mp3_book, run_main, ffprobe, tmp_path):
 
 
 def test_long_chapters_with_embedded_art_keep_the_chapter_track(
-    tmp_path, make_tone, make_cover, run_main, ffprobe
+    tmp_path: Path, make_tone: MakeTone, make_cover: MakeCover, run_main: RunMain, ffprobe: FFprobe
 ):
     # Chapters over ~152 s overflowed the chapter track when the cover came from
     # an MP3's attached picture.
@@ -178,7 +185,9 @@ def test_long_chapters_with_embedded_art_keep_the_chapter_track(
         assert len(info["chapters"]) == 2
 
 
-def test_aac_inputs_are_copied(tmp_path, make_tone, run_main, ffprobe):
+def test_aac_inputs_are_copied(
+    tmp_path: Path, make_tone: MakeTone, run_main: RunMain, ffprobe: FFprobe
+):
     d = tmp_path / "AAC Book"
     d.mkdir()
     for i in (1, 2):
@@ -189,7 +198,7 @@ def test_aac_inputs_are_copied(tmp_path, make_tone, run_main, ffprobe):
 
 
 def test_existing_m4b_converted_in_place_keeps_chapters_and_tags(
-    tmp_path, make_tone, make_cover, run_main, ffprobe
+    tmp_path: Path, make_tone: MakeTone, make_cover: MakeCover, run_main: RunMain, ffprobe: FFprobe
 ):
     d = tmp_path / "Old"
     d.mkdir()
@@ -230,11 +239,13 @@ def test_existing_m4b_converted_in_place_keeps_chapters_and_tags(
     info = ffprobe(src)
     assert next(s for s in info["streams"] if s["codec_type"] == "audio")["codec_name"] == "alac"
     assert [c["tags"]["title"] for c in info["chapters"]] == ["Book One", "Book Two"]
-    assert MP4(str(src)).tags["\xa9nrt"] == ["Scott Brick"]
+    assert mp4_tags(src)["\xa9nrt"] == ["Scott Brick"]
     assert not list(d.glob(".*partial*"))
 
 
-def test_normalize_needs_reencode_and_changes_level(mp3_book, run_main, capsys):
+def test_normalize_needs_reencode_and_changes_level(
+    mp3_book: Path, run_main: RunMain, capsys: pytest.CaptureFixture[str]
+):
     assert run_main(str(mp3_book), "--audio", "copy", "--normalize") == 1
     assert "re-encodes" in capsys.readouterr().err
     assert run_main(str(mp3_book), "--normalize", "-16") == 0
@@ -243,14 +254,16 @@ def test_normalize_needs_reencode_and_changes_level(mp3_book, run_main, capsys):
     assert "lossless" not in out.err.split("checks passed")[-1].splitlines()[0]
 
 
-def test_verify_flags_mp3_in_mp4(mp3_book, run_main, capsys):
+def test_verify_flags_mp3_in_mp4(
+    mp3_book: Path, run_main: RunMain, capsys: pytest.CaptureFixture[str]
+):
     assert run_main(str(mp3_book), "--audio", "copy") == 0
     err = capsys.readouterr().err
     assert "won't play in Apple Books" in err
     assert "packets identical" in err
 
 
-def test_archive_sources_after_verified_build(mp3_book, run_main, tmp_path):
+def test_archive_sources_after_verified_build(mp3_book: Path, run_main: RunMain, tmp_path: Path):
     archive = tmp_path / "archive"
     assert run_main(str(mp3_book), "--archive-sources", str(archive)) == 0
     assert not list(mp3_book.glob("*.mp3"))
@@ -258,7 +271,9 @@ def test_archive_sources_after_verified_build(mp3_book, run_main, tmp_path):
     assert (mp3_book / "Test Book.m4b").exists()
 
 
-def test_batch_builds_then_skips(tmp_path, make_tone, run_main, capsys):
+def test_batch_builds_then_skips(
+    tmp_path: Path, make_tone: MakeTone, run_main: RunMain, capsys: pytest.CaptureFixture[str]
+):
     lib = tmp_path / "lib"
     for name in ("A - One", "B - Two"):
         (lib / name).mkdir(parents=True)
@@ -271,7 +286,7 @@ def test_batch_builds_then_skips(tmp_path, make_tone, run_main, capsys):
     assert capsys.readouterr().err.count("up to date") == 2
 
 
-def test_batch_abs_layout(tmp_path, make_tone, run_main):
+def test_batch_abs_layout(tmp_path: Path, make_tone: MakeTone, run_main: RunMain):
     lib, out = tmp_path / "lib", tmp_path / "out"
     (lib / "Ann Lee - Sky").mkdir(parents=True)
     make_tone(lib / "Ann Lee - Sky" / "1.mp3", "1", 11)
@@ -293,7 +308,9 @@ def test_batch_abs_layout(tmp_path, make_tone, run_main):
     assert (out / "Ann Lee" / "Weather" / "Sky" / "Sky.m4b").exists()
 
 
-def test_report_finds_cut_files_and_damage(tmp_path, make_tone, run_main, capsys):
+def test_report_finds_cut_files_and_damage(
+    tmp_path: Path, make_tone: MakeTone, run_main: RunMain, capsys: pytest.CaptureFixture[str]
+):
     d = tmp_path / "Cut"
     d.mkdir()
     make_tone(d / "1.mp3", "1", 12)  # ends mid-tone
@@ -310,7 +327,7 @@ def test_report_finds_cut_files_and_damage(tmp_path, make_tone, run_main, capsys
 
 
 def test_abs_sync_chapters_waits_for_scan_then_fixes_stored_chapters(
-    mp3_book, run_main, monkeypatch
+    mp3_book: Path, run_main: RunMain, monkeypatch: pytest.MonkeyPatch
 ):
     assert run_main(str(mp3_book)) == 0
     out = mp3_book / "Test Book.m4b"
@@ -320,10 +337,11 @@ def test_abs_sync_chapters_waits_for_scan_then_fixes_stored_chapters(
         {"id": 1, "start": 58.3, "end": 98, "title": "Chapter 2"},
     ]
     sizes = iter([size - 1, size])  # first poll: the scan hasn't seen the new file
-    posted = []
+    posted: list[tuple[str, dict[str, Any] | None]] = []
 
     class Fake(AbsServer):
-        def get(self, path, **params):
+        @override
+        def get(self, path: str, *, timeout: float = 60, **params: str) -> dict[str, Any]:
             if path.endswith("/search"):
                 return {"book": [{"libraryItem": {"id": "li1"}}]}
             return {
@@ -336,14 +354,15 @@ def test_abs_sync_chapters_waits_for_scan_then_fixes_stored_chapters(
                 },
             }
 
-        def post(self, path, body=None):
+        @override
+        def post(self, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
             posted.append((path, body))
             return {"success": True}
 
     monkeypatch.setattr("time.sleep", lambda s: None)
     abs_sync_chapters(Fake("http://abs", {}, {"id": "lib"}), [out])
     assert posted[0][0] == "/api/items/li1/chapters"
-    sent = posted[0][1]["chapters"]
+    sent = (posted[0][1] or {})["chapters"]
     assert [c["title"] for c in sent] == ["01 Part One", "02 Part Two"]
     assert sent[1]["start"] == pytest.approx(55, abs=0.05)
     # Already matching: nothing is written.
@@ -354,12 +373,12 @@ def test_abs_sync_chapters_waits_for_scan_then_fixes_stored_chapters(
     assert posted == []
 
 
-def test_each_file_decoded_on_its_own(tmp_path, run_main):
+def test_each_file_decoded_on_its_own(tmp_path: Path, run_main: RunMain):
     # WMA decoded across file joins gains two frames per boundary; the output
     # must hold exactly what each file decodes to by itself.
     d = tmp_path / "WMA Book"
     d.mkdir()
-    files = []
+    files: list[Path] = []
     for i in (1, 2, 3):
         f = d / f"{i:02d}.wma"
         subprocess.run(
@@ -382,7 +401,7 @@ def test_each_file_decoded_on_its_own(tmp_path, run_main):
         files.append(f)
     assert run_main(str(d)) == 0
 
-    def pcm(path):
+    def pcm(path: Path) -> bytes:
         return subprocess.run(
             ["ffmpeg", "-v", "error", "-i", str(path), "-f", "s16le", "-ac", "2", "-"],
             check=True,

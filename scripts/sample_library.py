@@ -89,7 +89,7 @@ def series(path: Path, name: str, part: int) -> None:
     mp4.tags["\xa9mvi"] = [part]
     mp4.tags["----:com.apple.iTunes:SERIES"] = [MP4FreeForm(name.encode())]
     mp4.tags["----:com.apple.iTunes:SERIES-PART"] = [MP4FreeForm(str(part).encode())]
-    mp4.save()
+    mp4.save()  # pyright: ignore[reportUnknownMemberType]  # mutagen: untyped
 
 
 def library(root: Path, art: Path) -> None:

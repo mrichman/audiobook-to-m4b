@@ -1,9 +1,11 @@
 """--interactive: answers come from a fake stdin (no network, no Whisper)."""
 
 import io
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
-from mutagen.mp4 import MP4
+from conftest import MakeCover, MakeTone, PatchAll, RunMain, mp4_tags
 from test_build import FILE1, FILE2
 
 from audiobook_to_m4b.audible import Lookup, apply_lookup, placeholder_author
@@ -12,7 +14,7 @@ from audiobook_to_m4b.options import build_parser
 
 
 @pytest.fixture
-def answer(patch_all, monkeypatch):
+def answer(patch_all: PatchAll, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
     """Feed these answers to the questions, one per line, as if at a terminal."""
 
     def go(*lines: str) -> None:
@@ -24,7 +26,7 @@ def answer(patch_all, monkeypatch):
 
 
 @pytest.fixture
-def book(tmp_path, make_tone, make_cover):
+def book(tmp_path: Path, make_tone: MakeTone, make_cover: MakeCover) -> Path:
     d = tmp_path / "Jane Author - Test Book"
     d.mkdir()
     make_tone(d / "01 Part One.mp3", *FILE1)
@@ -69,13 +71,15 @@ def test_suggested_aac_bitrate_is_at_least_the_source():
 
 
 @pytest.mark.ffmpeg
-def test_needs_a_terminal(run_main, book):
+def test_needs_a_terminal(run_main: RunMain, book: Path):
     assert run_main(str(book), "--interactive") == 2
     assert not list(book.glob("*.m4b"))
 
 
 @pytest.mark.ffmpeg
-def test_recommended_answers_build_the_book(run_main, answer, book):
+def test_recommended_answers_build_the_book(
+    run_main: RunMain, answer: Callable[..., None], book: Path
+):
     answer(
         "",  # task: one book (recommended)
         "",  # audio: lossless ALAC (recommended for MP3)
@@ -89,20 +93,24 @@ def test_recommended_answers_build_the_book(run_main, answer, book):
     )  # go ahead
     assert run_main(str(book), "-i") == 0
     out = book / "Test Book.m4b"
-    tags = MP4(str(out)).tags
+    tags = mp4_tags(out)
     assert tags["\xa9nam"] == ["Test Book"] and tags["\xa9ART"] == ["Jane Author"]
     assert out.stat().st_size > 0
 
 
 @pytest.mark.ffmpeg
-def test_quit_at_the_confirmation_writes_nothing(run_main, answer, book):
+def test_quit_at_the_confirmation_writes_nothing(
+    run_main: RunMain, answer: Callable[..., None], book: Path
+):
     answer("", "", "n", "", "", "", "", "", "3")
     assert run_main(str(book), "-i") == 1
     assert not list(book.glob("*.m4b"))
 
 
 @pytest.mark.ffmpeg
-def test_series_title_is_suggested_when_neighbours_use_it(run_main, answer, tmp_path, make_tone):
+def test_series_title_is_suggested_when_neighbours_use_it(
+    run_main: RunMain, answer: Callable[..., None], tmp_path: Path, make_tone: MakeTone
+):
     shelf = tmp_path / "Saga"
     d = shelf / "Space Saga 01 - The Start"
     d.mkdir(parents=True)
@@ -122,13 +130,13 @@ def test_series_title_is_suggested_when_neighbours_use_it(run_main, answer, tmp_
         "",
     )
     assert run_main(str(d), "-i", "--author", "Ann Writer") == 0
-    tags = MP4(str(d / "Space Saga 01 - The Start.m4b")).tags
+    tags = mp4_tags(d / "Space Saga 01 - The Start.m4b")
     assert tags["\xa9nam"] == ["Space Saga 01 - The Start"]
     assert tags["\xa9mvn"] == ["Space Saga"] and tags["\xa9mvi"] == [1]
 
 
 @pytest.mark.ffmpeg
-def test_change_answers_then_build(run_main, answer, book):
+def test_change_answers_then_build(run_main: RunMain, answer: Callable[..., None], book: Path):
     answer(
         "",
         "",
@@ -166,7 +174,7 @@ def test_change_answers_then_build(run_main, answer, book):
         ("Jude Watson", False),
     ],
 )
-def test_placeholder_author(name, junk):
+def test_placeholder_author(name: str, junk: bool):
     assert placeholder_author(name) is junk
 
 

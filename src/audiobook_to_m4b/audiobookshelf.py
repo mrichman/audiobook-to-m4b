@@ -2,34 +2,35 @@
 
 import json
 import os
-from argparse import Namespace
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 lazy import time
 lazy import unicodedata
 lazy import urllib.error
 lazy import urllib.parse
-lazy import urllib.request
 
 from .constants import LIBRARY_ARCHIVE
 from .net import http_get, http_json
 from .output import say, warn
-from .util import run
+from .util import json_obj, run
+
+if TYPE_CHECKING:
+    from .options import Options
 
 
 @dataclass
 class AbsServer:
     url: str
     headers: dict[str, str]
-    library: dict
-    _items: list[dict] | None = field(default=None, repr=False)
+    library: dict[str, Any]
+    _items: list[dict[str, Any]] | None = field(default=None, repr=False)
     _items_at: float = 0.0
 
     # A server busy scanning a large library can stall a request for a minute
     # or more; a time-out or a 5xx is tried again after 5, 15 and 45 s.
-    RETRY_WAITS = (5, 15, 45)
+    RETRY_WAITS: tuple[int, ...] = (5, 15, 45)
 
     def _call(self, url: str, *, retry: bool = True, timeout: float = 60, **kw: Any) -> bytes:
         waits = self.RETRY_WAITS if retry else ()
@@ -45,13 +46,13 @@ class AbsServer:
             time.sleep(waits[attempt])
         raise AssertionError("unreachable")
 
-    def get(self, path: str, *, timeout: float = 60, **params: str) -> dict:
+    def get(self, path: str, *, timeout: float = 60, **params: str) -> dict[str, Any]:
         query = f"?{urllib.parse.urlencode(params)}" if params else ""
         return json.loads(
             self._call(f"{self.url}{path}{query}", headers=self.headers, timeout=timeout)
         )
 
-    def request(self, method: str, path: str, body: dict | None = None) -> dict:
+    def request(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         data = json.dumps(body).encode() if body is not None else b""
         # Adding a bookmark twice makes two: not tried again.
         retry = not (method == "POST" and path.endswith("/bookmark"))
@@ -64,10 +65,10 @@ class AbsServer:
         )
         return json.loads(raw) if raw.strip().startswith(b"{") else {}
 
-    def post(self, path: str, body: dict | None = None) -> dict:
+    def post(self, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         return self.request("POST", path, body)
 
-    def items(self, max_age: float = 30) -> list[dict]:
+    def items(self, max_age: float = 30) -> list[dict[str, Any]]:
         """The library's items (minified), listed at most once per max_age
         seconds: lookups for hundreds of books share one listing."""
         if self._items is None or time.monotonic() - self._items_at > max_age:
@@ -79,7 +80,7 @@ class AbsServer:
         return self._items
 
 
-def abs_connect(args: Namespace, outputs: list[Path]) -> AbsServer | None:
+def abs_connect(args: Options, outputs: list[Path]) -> AbsServer | None:
     """The Audiobookshelf library the new files went into."""
     url = (args.abs_url or "").rstrip("/")
     token = args.abs_token or os.environ.get("ABS_TOKEN")
@@ -117,7 +118,7 @@ def abs_connect(args: Namespace, outputs: list[Path]) -> AbsServer | None:
     return AbsServer(url, hdr, lib)
 
 
-def file_chapters(path: Path) -> tuple[str, list[dict]]:
+def file_chapters(path: Path) -> tuple[str, list[dict[str, Any]]]:
     """A file's title tag and chapters, as Audiobookshelf stores them."""
     info = json.loads(
         run(
@@ -134,20 +135,20 @@ def file_chapters(path: Path) -> tuple[str, list[dict]]:
         ).stdout
         or "{}"
     )
-    title = ((info.get("format") or {}).get("tags") or {}).get("title") or path.stem
+    title = json_obj(json_obj(info, "format"), "tags").get("title") or path.stem
     chapters = [
         {
             "id": i,
             "start": float(c["start_time"]),
             "end": float(c["end_time"]),
-            "title": (c.get("tags") or {}).get("title") or f"Chapter {i + 1}",
+            "title": json_obj(c, "tags").get("title") or f"Chapter {i + 1}",
         }
         for i, c in enumerate(info.get("chapters", []))
     ]
     return title, chapters
 
 
-def abs_item_for(srv: AbsServer, path: Path, title: str) -> dict | None:
+def abs_item_for(srv: AbsServer, path: Path, title: str) -> dict[str, Any] | None:
     """The library item holding a local file, matched on its path below the
     library folder (the server sees the share under another name) and size.
 
@@ -166,12 +167,12 @@ def abs_item_for(srv: AbsServer, path: Path, title: str) -> dict | None:
     name = key(path.name)
     size = path.stat().st_size
 
-    def holds(item: dict) -> bool:
+    def holds(item: dict[str, Any]) -> bool:
         rel = key((item.get("relPath") or "").strip("/"))
         inside = local if item.get("isFile") else folder
         return bool(rel) and (inside == rel or inside.endswith("/" + rel))
 
-    def check(item_id: str) -> dict | None:
+    def check(item_id: str) -> dict[str, Any] | None:
         try:
             item = srv.get(f"/api/items/{item_id}", expanded="1")
         except urllib.error.HTTPError as e:
@@ -181,10 +182,10 @@ def abs_item_for(srv: AbsServer, path: Path, title: str) -> dict | None:
         if not holds(item):
             return None
         files = item.get("media", {}).get("audioFiles", [])
-        if any(key((f.get("metadata") or {}).get("filename") or "") == name for f in files):
+        if any(key(json_obj(f, "metadata").get("filename") or "") == name for f in files):
             return (
                 item
-                if any((f.get("metadata") or {}).get("size") == size for f in files)
+                if any(json_obj(f, "metadata").get("size") == size for f in files)
                 else {"stale": True, **item}
             )
         return None
@@ -199,7 +200,7 @@ def abs_item_for(srv: AbsServer, path: Path, title: str) -> dict | None:
     return None
 
 
-def chapters_match(a: list[dict], b: list[dict]) -> bool:
+def chapters_match(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> bool:
     return len(a) == len(b) and all(
         x.get("title") == y["title"] and abs(float(x.get("start", 0)) - y["start"]) < 0.01
         for x, y in zip(a, b)
@@ -268,7 +269,7 @@ def abs_step(what: str, fn: Callable[..., object], *args: object) -> bool:
         return True
 
 
-def abs_scan(args: Namespace, outputs: list[Path]) -> None:
+def abs_scan(args: Options, outputs: list[Path]) -> None:
     """Ask Audiobookshelf to rescan, then bring the new books' chapters in line."""
     try:
         srv = abs_connect(args, outputs)
@@ -287,7 +288,7 @@ def abs_scan(args: Namespace, outputs: list[Path]) -> None:
 # ---- Audiobookshelf: keep progress across moves ------------------------------
 
 
-def abs_progress(srv: AbsServer, item_id: str) -> dict | None:
+def abs_progress(srv: AbsServer, item_id: str) -> dict[str, Any] | None:
     try:
         return srv.get(f"/api/me/progress/{item_id}")
     except urllib.error.HTTPError as e:

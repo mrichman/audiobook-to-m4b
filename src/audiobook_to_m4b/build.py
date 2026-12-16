@@ -2,7 +2,6 @@
 
 import json
 import subprocess
-from argparse import Namespace
 from pathlib import Path
 from typing import TYPE_CHECKING
 lazy import math
@@ -22,6 +21,7 @@ from .verify import verify_output
 
 if TYPE_CHECKING:
     from .discovery import Track
+    from .options import Options
     from .plan import BookPlan
 
 
@@ -41,7 +41,7 @@ def decode_each(plan: BookPlan, tmpd: Path) -> tuple[Path, int, list[tuple[Path,
     # format mid-stream: FFmpeg then rebuilds the filter graph, asetpts=N/SR/TB
     # counts from zero again, and the encoder drops the audio that seems to
     # go back in time, leaving the book short.
-    conform = []
+    conform: list[str] = []
     if plan.audio.sample_rate:
         layout = {1: "mono", 2: "stereo"}.get(plan.audio.channels)
         conform = [
@@ -118,7 +118,7 @@ def decode_each(plan: BookPlan, tmpd: Path) -> tuple[Path, int, list[tuple[Path,
     return lst, sum(d for _, _, d, _ in done), [(p, n) for p, _, _, n in done]
 
 
-def build_book(plan: BookPlan, args: Namespace) -> Path:
+def build_book(plan: BookPlan, args: Options) -> Path:
     output = plan.output
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="m4b-") as tmp:
@@ -244,7 +244,7 @@ def build_book(plan: BookPlan, args: Namespace) -> Path:
 
 def finish_build(
     plan: BookPlan,
-    args: Namespace,
+    args: Options,
     cmd: list[str],
     partial: Path,
     cover: Path | None,

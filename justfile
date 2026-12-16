@@ -72,6 +72,12 @@ docs-build:
 build:
     uv build
 
+# Build the wheel and sdist afresh, and check them as users will get them
+dist-check:
+    rm -rf dist
+    uv build
+    scripts/check-dist.sh
+
 # Install this checkout as the `audiobook-to-m4b` command
 install:
     uv tool install --reinstall .

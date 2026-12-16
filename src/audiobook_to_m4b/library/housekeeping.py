@@ -2,7 +2,6 @@
 
 import os
 import re
-from argparse import Namespace
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -18,6 +17,7 @@ from ..util import fmt_time, norm, pmap
 
 if TYPE_CHECKING:
     from ..library.audit import LibBook
+    from ..options import Options
 
 
 # ---- leftovers and housekeeping -------------------------------------------------
@@ -207,7 +207,7 @@ def print_housekeeping(hk: Housekeeping, root: Path) -> None:
     def rel(p: Path) -> str:
         return p.relative_to(root).as_posix()
 
-    hiding = []
+    hiding: list[str] = []
     for d, ebooks in hk.hiding:
         for e, home in ebooks:
             to = f"move it into {home.name}/" if home else "no book folder matches its name"
@@ -250,9 +250,7 @@ def print_housekeeping(hk: Housekeeping, root: Path) -> None:
             result(f"  ... and {len(items) - 25} more")
 
 
-def clean_library(
-    hk: Housekeeping, books: list[LibBook], root: Path, args: Namespace
-) -> list[Path]:
+def clean_library(hk: Housekeeping, books: list[LibBook], root: Path, args: Options) -> list[Path]:
     """Move leftovers out of the library (to _replaced/, never deleted).
     Returns the book folders whose files changed (for Audiobookshelf)."""
     archive = library_archive(root)
@@ -285,7 +283,7 @@ def clean_library(
             move_into([p], bin_, root)
         except OSError as e:  # e.g. a .smbdelete file the share still holds open
             problems.append(f"{p.relative_to(root)}: {e}")
-    changed = []
+    changed: list[Path] = []
     for b in sources:
         move_into(b.leftovers, archive / b.folder.relative_to(root), b.folder)
         remove_empty_dirs(b.folder)

@@ -4,8 +4,9 @@ import argparse
 import os
 import re
 import sys
+from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 lazy import math
 lazy import shlex
 
@@ -30,6 +31,7 @@ from .util import BookError, die, fmt_bytes, fmt_time, pmap
 
 if TYPE_CHECKING:
     from .discovery import Track
+    from .options import Options
 
 
 class Cancelled(Exception):
@@ -84,7 +86,8 @@ def ask_choice(question: str, options: list[tuple[str, str]], default: str) -> s
 def drop_options(argv: list[str], dests: set[str], ap: argparse.ArgumentParser) -> list[str]:
     """argv without the options (and their values) that set any of dests."""
     acts = {s: a for a in ap._actions for s in a.option_strings}
-    out, i = [], 0
+    out: list[str] = []
+    i = 0
     while i < len(argv):
         tok = argv[i]
         a = acts.get(tok.split("=", 1)[0]) if tok.startswith("-") else None
@@ -116,7 +119,7 @@ def suggest_aac_bitrate(src_kbps: int, channels: int, lossless_src: bool) -> int
 
 
 def book_questions(
-    root: Path, args: argparse.Namespace, tracks: list[Track], prev: dict
+    root: Path, args: Options, tracks: list[Track], prev: dict[str, Any]
 ) -> list[str]:
     """Ask how to build the book in root; return the options the answers mean.
     prev holds the last answers (used as defaults when they're changed)."""
@@ -148,7 +151,7 @@ def book_questions(
     lossless_src = all(t.lossless for t in tracks)
     alac_kbps = rate * channels * 16 / 1000 * 0.45  # ALAC on speech: ~45% of PCM
     aac_kbps = suggest_aac_bitrate(src_kbps, channels, lossless_src)
-    choices = []
+    choices: list[tuple[str, str]] = []
     if copyable and t0.codec in APPLE_PLAYABLE:
         choices.append(
             (
@@ -285,7 +288,7 @@ def book_questions(
                 if x.is_dir() and x != root and split_series_title(x.name, author)[1] == f_series
             ]
         except OSError:
-            siblings = []
+            siblings: list[Path] = []
         style = ask_choice(
             "Title:",
             [
@@ -436,14 +439,14 @@ def interactive_book(root: Path, base: list[str], ap: argparse.ArgumentParser) -
     tracks = [t for t in pmap(load_track, files) if not t.video]
     if not tracks:
         die(f"no audio in {root}")
-    prev: dict = {}
+    prev: dict[str, Any] = {}
     opts: list[str] | None = None
     while True:
         if opts is None:
             opts = book_questions(root, args, tracks, prev)
         argv = drop_options(base, BOOK_DESTS, ap) + opts
         final = parse_args(argv)
-        trial = argparse.Namespace(**{**vars(final), "dry_run": True})
+        trial = replace(final, dry_run=True)
         say("\nPlanning the book ...")
         try:
             plan = plan_book(root, trial)
@@ -475,7 +478,7 @@ def interactive_book(root: Path, base: list[str], ap: argparse.ArgumentParser) -
             where = plan.replaces[0] if plan.replaces else plan.output
             if ask_yes(f"\n{where} already exists. Replace it?", False):
                 argv.append("--force")
-                final.force = True
+                final = replace(final, force=True)
         say(f"\nSame as: audiobook-to-m4b {shlex.join(argv)}")
         exists = (plan.output.exists() or plan.replaces) and not final.force
         act = ask_choice(
@@ -506,7 +509,7 @@ def interactive_batch(
         + (f"; {done} already have an up-to-date .m4b and will be skipped" if done else "")
         + "."
     )
-    prev: dict = {}
+    prev: dict[str, Any] = {}
     while True:
         opts = ["--batch"]
         audio = ask_choice(
@@ -603,7 +606,7 @@ def interactive_batch(
             if act == "quit":
                 raise Cancelled
             if act == "preview":
-                run_batch(root, argparse.Namespace(**{**vars(final), "dry_run": True}))
+                run_batch(root, replace(final, dry_run=True))
                 continue
             break
         if act == "change":
@@ -619,7 +622,7 @@ def interactive_batch(
 
 def interactive_audit(root: Path, base: list[str], ap: argparse.ArgumentParser) -> int:
     args = parse_args(base)
-    prev: dict = {}
+    prev: dict[str, Any] = {}
     while True:
         opts = ["--audit"]
         fix = ask_choice(
@@ -714,7 +717,7 @@ def interactive_audit(root: Path, base: list[str], ap: argparse.ArgumentParser) 
             continue
         if not changes:
             return run_library(root, final)
-        run_library(root, argparse.Namespace(**{**vars(final), "dry_run": True}))
+        run_library(root, replace(final, dry_run=True))
         act = ask_choice(
             "Apply these changes?",
             [
@@ -749,7 +752,7 @@ def run_interactive(root: Path, argv: list[str]) -> int:
             for d in find_book_dirs(root, [])
             if d.resolve() != root and not (DISC_RE.match(d.name) and d.parent.resolve() == root)
         ]
-        tasks = []
+        tasks: list[tuple[str, str]] = []
         if has_own:
             tasks.append(("book", "Make one .m4b from the audio in this folder"))
         if books:

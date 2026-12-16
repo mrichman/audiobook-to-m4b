@@ -1,8 +1,12 @@
 """Pure-function tests: no audio, no network."""
 
 import time
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any, NoReturn
 
 import pytest
+from conftest import PatchAll, make_options
 
 from audiobook_to_m4b.audible import (
     Lookup,
@@ -45,6 +49,9 @@ from audiobook_to_m4b.transcribe import (
 )
 from audiobook_to_m4b.util import is_collection, safe_name, tags_of, without_collection
 
+# A Fill's book, where the code under test never looks at it.
+NO_BOOK = LibBook(folder=Path("/nowhere"), files=[], depth=2)
+
 
 def test_heading_regex():
     text = (
@@ -62,6 +69,7 @@ def test_series_regex():
         ("Series: Discworld", "Discworld", None),
     ]:
         g = SERIES_RE.search(text)
+        assert g
         assert (g.group("name").strip(" ,"), g.group("part")) == (name, part)
 
 
@@ -88,7 +96,7 @@ def test_parse_text_chapters_skips_table_of_contents():
         ("The Unabridged Life", "The Unabridged Life"),
     ],
 )
-def test_clean_title(title, clean):
+def test_clean_title(title: str, clean: str):
     assert clean_title(title) == clean
 
 
@@ -101,7 +109,7 @@ def test_clean_title(title, clean):
         ("Ctein", "Ctein"),
     ],
 )
-def test_author_sort(author, key):
+def test_author_sort(author: str, key: str):
     assert author_sort(author) == key
 
 
@@ -129,13 +137,13 @@ def test_smart_title():
         (["the"], None),
     ],
 )
-def test_spoken_number(tokens, value):
+def test_spoken_number(tokens: list[str], value: int | None):
     assert spoken_number(tokens)[0] == value
 
 
-def clip(spec, pauses=()):
+def clip(spec: str, pauses: Sequence[tuple[float, float]] = ()) -> Clip:
     """'Chapter@0.0-0.5 16.@0.5-1.0 ...' -> Clip."""
-    words = []
+    words: list[Word] = []
     for item in spec.split():
         text, _, span = item.rpartition("@")
         a, b = span.split("-")
@@ -151,12 +159,12 @@ def test_spoken_heading_ends_at_pause():
         [(0, 0.92), (3.45, 4.42)],
     )
     h = parse_spoken_heading(c)
-    assert h.text() == "Chapter 16: Most Remarkable"
+    assert h and h.text() == "Chapter 16: Most Remarkable"
 
 
 def test_spoken_heading_sentence_end_and_prologue():
     c = clip("Prologue.@0.5-1.0 The@1.2-1.3 Ship.@1.3-1.6 It@2.4-2.5 was@2.5-2.6")
-    assert parse_spoken_heading(c).text() == "Prologue: The Ship"
+    assert (h := parse_spoken_heading(c)) and h.text() == "Prologue: The Ship"
 
 
 def test_spoken_heading_requires_start_of_clip():
@@ -166,11 +174,12 @@ def test_spoken_heading_requires_start_of_clip():
     )
     assert parse_spoken_heading(c) is None
     # ...except in the first chapter, after the opening credits.
-    assert parse_spoken_heading(c, anywhere=True).number == 5
+    assert (h := parse_spoken_heading(c, anywhere=True)) and h.number == 5
 
 
 def test_number_headings_fixes_slips_and_recovers_bare_numbers():
-    heads, clips = [], []
+    heads: list[SpokenHeading | None] = []
+    clips: list[Clip] = []
     for i in range(1, 9):
         if i == 5:  # Whisper dropped "Chapter"
             c = clip(f"{i}.@0.5-0.9 The@1.2-1.4 Apes@1.4-1.8 In@3.0-3.2", [(1.9, 2.8)])
@@ -228,11 +237,11 @@ def test_same_edition_needs_runtime():
     assert same_edition(TANTOR, "Tantor Media", None, 515) == "publisher in tags matches"
 
 
-def test_credits_pick_the_edition(patch_all, monkeypatch):
+def test_credits_pick_the_edition(patch_all: PatchAll, monkeypatch: pytest.MonkeyPatch):
     patch_all("audible_get", lambda *a: {"products": [BIM, TANTOR]})
     meta = {"title": "Tarzan of the Apes", "artist": "Burroughs"}
     extra = {"publisher": "Books In Motion"}
-    args = type("A", (), {"asin": None, "region": "us"})()
+    args = make_options(asin=None, region="us")
     credits = Credits(narrator="Shelley Frick", publisher="Tantor Media Incorporated")
     lk = lookup_online(args, meta, extra, 515, credits)
     assert lk.edition is TANTOR and lk.authoritative
@@ -242,11 +251,13 @@ def test_credits_pick_the_edition(patch_all, monkeypatch):
     assert {"author", "narrator", "publisher"} <= set(changed)
 
 
-def test_unconfirmed_edition_fills_book_facts_only(patch_all, monkeypatch):
+def test_unconfirmed_edition_fills_book_facts_only(
+    patch_all: PatchAll, monkeypatch: pytest.MonkeyPatch
+):
     patch_all("audible_get", lambda *a: {"products": [BIM, TANTOR]})
     patch_all("choose_edition", lambda *a: None)
     meta = {"title": "Tarzan of the Apes", "artist": "Burroughs"}
-    args = type("A", (), {"asin": None, "region": "us"})()
+    args = make_options(asin=None, region="us")
     lk = lookup_online(args, meta, {}, 400, None)
     assert lk.edition is None and lk.work is not None
 
@@ -260,7 +271,7 @@ def test_largest_image():
     assert largest_image({"product_images": {"500": "a", "2400": "c", "1024": "b"}}) == "c"
 
 
-def test_config_file_sets_defaults(tmp_path):
+def test_config_file_sets_defaults(tmp_path: Path):
     cfg = tmp_path / "c.toml"
     cfg.write_text('region = "uk"\nreport = true\nwhisper-model = "small.en"\nbogus = 1\n')
     args = parse_args(["x", "--config", str(cfg)])
@@ -269,7 +280,7 @@ def test_config_file_sets_defaults(tmp_path):
     assert parse_args(["x", "--config", str(cfg), "--region", "ca"]).region == "ca"
 
 
-def test_output_layout_abs(tmp_path):
+def test_output_layout_abs(tmp_path: Path):
     args = parse_args(
         ["x", "--config", "/nonexistent", "--output-dir", str(tmp_path), "--layout", "abs"]
     )
@@ -363,7 +374,7 @@ def test_placeholder_tags_are_ignored():
         ),
     ],
 )
-def test_title_junk_suggests_the_clean_title(title, author, clean):
+def test_title_junk_suggests_the_clean_title(title: str, author: str, clean: str):
     assert title_junk(title, author, "FOLDER") == clean
 
 
@@ -385,11 +396,11 @@ def test_title_junk_suggests_the_clean_title(title, author, clean):
         "A History of England, Volume 2: The Tudors and the Stuarts: 1485 - 1688",
     ],
 )
-def test_title_junk_leaves_real_titles(title):
+def test_title_junk_leaves_real_titles(title: str):
     assert title_junk(title, "Frank Herbert", "FOLDER") is None
 
 
-def test_collection_helpers(patch_all, monkeypatch):
+def test_collection_helpers(patch_all: PatchAll, monkeypatch: pytest.MonkeyPatch):
     patch_all("COLLECTIONS", {"star wars"})
     assert is_collection("Star Wars") and is_collection(" star wars ")
     assert not is_collection("Star Trek") and not is_collection(None)
@@ -409,7 +420,9 @@ def test_edition_authors():
     assert edition_authors(many) == ["Various Authors"]
 
 
-def test_fill_confirms_a_collection_book_by_running_time(patch_all, monkeypatch):
+def test_fill_confirms_a_collection_book_by_running_time(
+    patch_all: PatchAll, monkeypatch: pytest.MonkeyPatch
+):
     patch_all("COLLECTIONS", {"star wars"})
     kenobi = {
         "asin": "B1",
@@ -425,7 +438,7 @@ def test_fill_confirms_a_collection_book_by_running_time(patch_all, monkeypatch)
     }
     patch_all("cached_search", lambda region, title, author: [other, kenobi])
     f = Fill(
-        book=None,
+        book=NO_BOOK,
         file=None,
         titles=["kenobi"],
         authors=[],
@@ -438,7 +451,7 @@ def test_fill_confirms_a_collection_book_by_running_time(patch_all, monkeypatch)
     find_edition(f, "us")
     assert f.edition is kenobi
     f = Fill(
-        book=None,
+        book=NO_BOOK,
         file=None,
         titles=["kenobi"],
         authors=[],
@@ -452,7 +465,9 @@ def test_fill_confirms_a_collection_book_by_running_time(patch_all, monkeypatch)
     assert f.edition is None  # no edition this long: the author isn't guessed
 
 
-def test_fill_collection_match_is_exact_and_needs_an_author(patch_all, monkeypatch):
+def test_fill_collection_match_is_exact_and_needs_an_author(
+    patch_all: PatchAll, monkeypatch: pytest.MonkeyPatch
+):
     patch_all("COLLECTIONS", {"star trek"})
     alien = {
         "asin": "B1",
@@ -461,7 +476,7 @@ def test_fill_collection_match_is_exact_and_needs_an_author(patch_all, monkeypat
         "runtime_length_min": 540,
         "authors": [{"name": "Alan Dean Foster"}],
     }
-    podcast = {
+    podcast: dict[str, Any] = {
         "asin": "B2",
         "title": "EP 655: AGILINK's Robot Masters",
         "runtime_length_min": 17,
@@ -473,7 +488,7 @@ def test_fill_collection_match_is_exact_and_needs_an_author(patch_all, monkeypat
         (["robot masters"], 17),
     ):
         f = Fill(
-            book=None,
+            book=NO_BOOK,
             file=None,
             titles=titles,
             authors=[],
@@ -487,11 +502,13 @@ def test_fill_collection_match_is_exact_and_needs_an_author(patch_all, monkeypat
         assert f.edition is None
 
 
-def test_refused_chapters_still_fill_cover_and_author(patch_all, monkeypatch, tmp_path):
-    def refuse(f, region):
+def test_refused_chapters_still_fill_cover_and_author(
+    patch_all: PatchAll, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    def refuse(f: object, region: str) -> NoReturn:
         raise LookupError("only 0 of 3 breaks snapped to pauses: probably not the same recording")
 
-    calls = []
+    calls: list[tuple[Any, ...]] = []
     patch_all("fill_chapters", refuse)
     patch_all("http_get", lambda url, timeout=30: b"\xff\xd8\xffjpeg")
     patch_all("image_px", lambda data: 2400)
@@ -502,9 +519,9 @@ def test_refused_chapters_still_fill_cover_and_author(patch_all, monkeypatch, tm
         "authors": [{"name": "Michael Jan Friedman"}],
     }
     book = tmp_path / "Kahless.m4b"
-    args = type("A", (), {"region": "us"})()
+    args = make_options(region="us")
     f = Fill(
-        book=None,
+        book=NO_BOOK,
         file=book,
         titles=["kahless"],
         authors=[],
@@ -522,7 +539,7 @@ def test_refused_chapters_still_fill_cover_and_author(patch_all, monkeypatch, tm
     assert tags["\xa9ART"] == ["Michael Jan Friedman"]
     # Chapters were all it wanted: the refusal stands.
     f = Fill(
-        book=None,
+        book=NO_BOOK,
         file=book,
         titles=["kahless"],
         authors=[],
@@ -537,7 +554,9 @@ def test_refused_chapters_still_fill_cover_and_author(patch_all, monkeypatch, tm
 
 
 @pytest.mark.ffmpeg
-def test_fill_keeps_a_cover_audible_has_no_better(patch_all, monkeypatch, tmp_path):
+def test_fill_keeps_a_cover_audible_has_no_better(
+    patch_all: PatchAll, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
     import subprocess
 
     small = subprocess.run(
@@ -562,11 +581,15 @@ def test_fill_keeps_a_cover_audible_has_no_better(patch_all, monkeypatch, tmp_pa
     ).stdout
     assert image_px(small) == 500
     patch_all("http_get", lambda url, timeout=30: small)
-    calls = []
+    calls: list[tuple[Any, ...]] = []
     patch_all("rewrite_mp4", lambda *a: calls.append(a))
-    edition = {"asin": "B1", "product_images": {"2400": "https://x/2400.jpg"}, "authors": []}
+    edition: dict[str, Any] = {
+        "asin": "B1",
+        "product_images": {"2400": "https://x/2400.jpg"},
+        "authors": [],
+    }
     f = Fill(
-        book=None,
+        book=NO_BOOK,
         file=tmp_path / "Sarek.m4b",
         titles=["sarek"],
         authors=[],
@@ -576,7 +599,7 @@ def test_fill_keeps_a_cover_audible_has_no_better(patch_all, monkeypatch, tmp_pa
         have_px=500,
         edition=edition,
     )
-    assert _apply_fill(f, tmp_path, type("A", (), {"region": "us"})()) is None
+    assert _apply_fill(f, tmp_path, make_options(region="us")) is None
     assert calls == [] and f.cover is False  # Audiobookshelf isn't sent it either
 
 
@@ -592,17 +615,17 @@ def test_fill_keeps_a_cover_audible_has_no_better(patch_all, monkeypatch, tmp_pa
         ("vivid mix", "vivid mix"),
     ],
 )
-def test_numerals_as_digits(key, digits):
+def test_numerals_as_digits(key: str, digits: str):
     assert numerals_as_digits(key) == digits
 
 
-def test_fill_refuses_an_edition_another_book_is_named_for(tmp_path):
+def test_fill_refuses_an_edition_another_book_is_named_for(tmp_path: Path):
     """Diane Carey's 'Final Frontier' and the 'Star Trek V' novelization run
     about 90 minutes each: Audible's 'Star Trek 5: the Final Frontier' is the
     second one's, whatever the running time says."""
     root = tmp_path / "Star Trek"
     carey, dillard = root / "07 - Final Frontier", root / "10 - Star Trek V - The Final Frontier"
-    books = []
+    books: list[LibBook] = []
     for d, title in ((carey, "Final Frontier"), (dillard, "Star Trek V - The Final Frontier")):
         f = d / f"{title}.m4b"
         books.append(
@@ -653,7 +676,9 @@ def test_fill_refuses_an_edition_another_book_is_named_for(tmp_path):
     assert edition_elsewhere(f, titles) is None
 
 
-def test_fill_skips_an_edition_in_another_language(patch_all, monkeypatch):
+def test_fill_skips_an_edition_in_another_language(
+    patch_all: PatchAll, monkeypatch: pytest.MonkeyPatch
+):
     portuguese = {
         "asin": "B0DK5KGXTH",
         "title": "Surgido das Sombras [Alien: Out of the Shadows]",
@@ -665,7 +690,7 @@ def test_fill_skips_an_edition_in_another_language(patch_all, monkeypatch):
     for found, want in (([portuguese], None), ([portuguese, english], english)):
         patch_all("cached_search", lambda region, title, author, found=found: found)
         f = Fill(
-            book=None,
+            book=NO_BOOK,
             file=None,
             titles=["alien out of the shadows", "out of the shadows"],
             authors=["Tim Lebbon"],
@@ -677,8 +702,10 @@ def test_fill_skips_an_edition_in_another_language(patch_all, monkeypatch):
         assert f.edition is want
 
 
-def test_lookup_cache_refetches_results_without_a_language(patch_all, monkeypatch):
-    calls = []
+def test_lookup_cache_refetches_results_without_a_language(
+    patch_all: PatchAll, monkeypatch: pytest.MonkeyPatch
+):
+    calls: list[tuple[Any, ...]] = []
     patch_all(
         "_lookup_cache",
         {"us|dune|": {"t": time.time(), "products": [{"asin": "B1", "title": "Dune"}]}},
@@ -701,11 +728,11 @@ def test_lookup_cache_refetches_results_without_a_language(patch_all, monkeypatc
     assert len(calls) == 1
 
 
-def test_fill_titles_skip_kinds_of_book_and_names(tmp_path):
+def test_fill_titles_skip_kinds_of_book_and_names(tmp_path: Path):
     """'Novelization' alone matched 'Alien: The Official Movie Novelization'
     by the same author; a trailing author's name is no title either."""
     root = tmp_path / "Lib"
-    books = []
+    books: list[LibBook] = []
     for d, title, artist in (
         (
             "Star Trek/Movies/12 - Star Trek Into Darkness - Novelization",
@@ -763,7 +790,7 @@ def test_fill_titles_skip_kinds_of_book_and_names(tmp_path):
         ("The Expanse - Vol. 3 - Abaddon's Gate", "Abaddon's Gate"),
     ],
 )
-def test_title_junk_drops_a_series_and_its_number(title, clean):
+def test_title_junk_drops_a_series_and_its_number(title: str, clean: str):
     assert title_junk(title, "", "x") == clean
 
 
@@ -791,7 +818,9 @@ def test_run_survives_output_that_is_not_utf8():
         ("channels = 3", "channels = 3: choose from 1, 2"),
     ],
 )
-def test_config_values_are_checked(tmp_path, capsys, line, message):
+def test_config_values_are_checked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], line: str, message: str
+):
     from audiobook_to_m4b.options import parse_args
 
     cfg = tmp_path / "c.toml"
@@ -801,7 +830,7 @@ def test_config_values_are_checked(tmp_path, capsys, line, message):
     assert message in capsys.readouterr().err
 
 
-def test_config_values_are_converted(tmp_path):
+def test_config_values_are_converted(tmp_path: Path):
     from audiobook_to_m4b.options import parse_args
 
     cfg = tmp_path / "c.toml"
@@ -826,7 +855,9 @@ def test_config_values_are_converted(tmp_path):
         ("ffmpeg version N-118896-g9f0970ee35 Copyright (c) 2000-2026", None),
     ],
 )
-def test_ffmpeg_version(monkeypatch, first_line, version):
+def test_ffmpeg_version(
+    monkeypatch: pytest.MonkeyPatch, first_line: str, version: tuple[int, int] | None
+):
     import subprocess
 
     from audiobook_to_m4b import media
@@ -840,17 +871,16 @@ def test_ffmpeg_version(monkeypatch, first_line, version):
         media.ffmpeg_release.cache_clear()
 
 
-def test_old_ffmpeg_warns_only_for_audio_copy(monkeypatch):
-    from types import SimpleNamespace
+def test_old_ffmpeg_warns_only_for_audio_copy(monkeypatch: pytest.MonkeyPatch):
 
     from audiobook_to_m4b import cli
 
     monkeypatch.setattr(cli, "ffmpeg_version", lambda: (8, 0))
-    warning = cli.ffmpeg_warning(SimpleNamespace(audio="copy"))
+    warning = cli.ffmpeg_warning(make_options(audio="copy"))
     assert warning and warning.startswith("FFmpeg 8.0 can't keep MP3s as they are")
     monkeypatch.setattr(cli, "ffmpeg_version", lambda: pytest.fail("ran ffmpeg -version"))
-    assert cli.ffmpeg_warning(SimpleNamespace(audio="auto")) is None
+    assert cli.ffmpeg_warning(make_options(audio="auto")) is None
     monkeypatch.setattr(cli, "ffmpeg_version", lambda: (9, 1))
-    assert cli.ffmpeg_warning(SimpleNamespace(audio="copy")) is None
+    assert cli.ffmpeg_warning(make_options(audio="copy")) is None
     monkeypatch.setattr(cli, "ffmpeg_version", lambda: None)  # a development build
-    assert cli.ffmpeg_warning(SimpleNamespace(audio="copy")) is None
+    assert cli.ffmpeg_warning(make_options(audio="copy")) is None

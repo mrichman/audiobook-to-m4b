@@ -4,7 +4,10 @@ fake_media describes each file instead of making it, so these run in
 milliseconds and need no FFmpeg; the tests marked ffmpeg build real ones.
 """
 
+from pathlib import Path
+
 import pytest
+from conftest import FakeMedia
 
 from audiobook_to_m4b.discovery import load_track
 from audiobook_to_m4b.options import parse_args
@@ -13,12 +16,12 @@ from audiobook_to_m4b.probe import audit_probe
 from audiobook_to_m4b.util import BookError
 
 
-def plan(tmp_path, folder, *extra):
+def plan(tmp_path: Path, folder: Path, *extra: str):
     args = parse_args([str(tmp_path), "--config", str(tmp_path / "none.toml"), "-n", *extra])
     return plan_book(folder, args)
 
 
-def test_a_track_is_read_from_ffprobe(fake_media, tmp_path):
+def test_a_track_is_read_from_ffprobe(fake_media: FakeMedia, tmp_path: Path):
     t = load_track(
         fake_media(
             tmp_path / "01.m4a",
@@ -37,14 +40,14 @@ def test_a_track_is_read_from_ffprobe(fake_media, tmp_path):
     assert t.has_art and not t.video
 
 
-def test_editing_cues_are_not_chapters(fake_media, tmp_path):
+def test_editing_cues_are_not_chapters(fake_media: FakeMedia, tmp_path: Path):
     t = load_track(
         fake_media(tmp_path / "01.mp3", chapters=[(0, 10, "Marker 7"), (10, 60, "Marker 5")])
     )
     assert t.chapters == []
 
 
-def test_a_file_ffprobe_cant_read_stops_the_plan(fake_media, tmp_path):
+def test_a_file_ffprobe_cant_read_stops_the_plan(fake_media: FakeMedia, tmp_path: Path):
     book = tmp_path / "Ann Lee - Spoken"
     fake_media(book / "01.mp3")
     (book / "02.mp3").write_bytes(b"not audio")  # not described: ffprobe fails
@@ -52,7 +55,7 @@ def test_a_file_ffprobe_cant_read_stops_the_plan(fake_media, tmp_path):
         plan(tmp_path, book)
 
 
-def test_one_chapter_per_file(fake_media, tmp_path):
+def test_one_chapter_per_file(fake_media: FakeMedia, tmp_path: Path):
     book = tmp_path / "Ann Lee - Spoken"
     for i, length in enumerate((600, 450, 900), 1):
         fake_media(book / f"{i:02}.mp3", duration=length)
@@ -72,14 +75,16 @@ def test_one_chapter_per_file(fake_media, tmp_path):
         ("mp3", "mp3", "ALAC lossless"),  # MP3 in .m4b won't play on Apple devices
     ],
 )
-def test_aac_is_kept_and_mp3_becomes_alac(fake_media, tmp_path, codec, ext, summary):
+def test_aac_is_kept_and_mp3_becomes_alac(
+    fake_media: FakeMedia, tmp_path: Path, codec: str, ext: str, summary: str
+):
     book = tmp_path / "Ann Lee - Spoken"
     fake_media(book / f"01.{ext}", codec=codec)
     fake_media(book / f"02.{ext}", codec=codec)
     assert plan(tmp_path, book).audio.summary.startswith(summary)
 
 
-def test_a_single_m4b_keeps_its_chapters_and_tags(fake_media, tmp_path):
+def test_a_single_m4b_keeps_its_chapters_and_tags(fake_media: FakeMedia, tmp_path: Path):
     book = tmp_path / "Bo Ray - One File"
     fake_media(
         book / "book.m4b",
@@ -94,7 +99,7 @@ def test_a_single_m4b_keeps_its_chapters_and_tags(fake_media, tmp_path):
     assert p.extra["sort_artist"] == "Ray, Bo"
 
 
-def test_audit_reads_cover_size_and_series(fake_media, tmp_path):
+def test_audit_reads_cover_size_and_series(fake_media: FakeMedia, tmp_path: Path):
     f = fake_media(
         tmp_path / "book.m4b",
         codec="aac",
@@ -106,7 +111,7 @@ def test_audit_reads_cover_size_and_series(fake_media, tmp_path):
     assert got["ok"] and not got["damaged"]
 
 
-def test_audit_flags_a_damaged_file(fake_media, tmp_path):
+def test_audit_flags_a_damaged_file(fake_media: FakeMedia, tmp_path: Path):
     f = tmp_path / "cut-short.m4b"
     f.write_bytes(b"\0" * 64)  # not described: ffprobe fails, as on a cut-short download
     got = audit_probe(f)

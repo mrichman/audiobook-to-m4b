@@ -3,7 +3,7 @@
 import json
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 lazy import statistics
 lazy import tempfile
 lazy from concurrent.futures import ThreadPoolExecutor
@@ -32,7 +32,8 @@ def damaged_frames(t: Track) -> list[tuple[float, int]]:
             str(t.path),
         ]
     )
-    found, prev_end = [], None
+    found: list[tuple[float, int]] = []
+    prev_end: int | None = None
     for line in out.stdout.splitlines():
         parts = line.split(",")
         if len(parts) < 2 or not parts[0].lstrip("-").isdigit() or not parts[1].isdigit():
@@ -71,7 +72,7 @@ def edge_levels(t: Track) -> tuple[float, float]:
     return level(["-t", "0.3"]), level(["-sseof", "-0.3"])
 
 
-def measure_loudness(concat: Path, target: float = -18.0) -> dict:
+def measure_loudness(concat: Path, target: float = -18.0) -> dict[str, Any]:
     out = run(
         [
             "ffmpeg",
@@ -143,7 +144,7 @@ def quality_report(plan: BookPlan) -> list[str]:
                 lines.append(f"  {t.path.name}: {sum(n for _, n in d)} at {at}")
     else:
         lines.append("no damaged frames")
-    abrupt = []
+    abrupt: list[str] = []
     for i, (t, (head, tail)) in enumerate(zip(tracks, edges)):
         if tail > -40 and i + 1 < len(tracks):
             abrupt.append(

@@ -4,16 +4,13 @@ import json
 import re
 import sys
 import threading
-from argparse import Namespace
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 lazy import difflib
 lazy import html
 lazy import time
-lazy import urllib.error
 lazy import urllib.parse
-lazy import urllib.request
 
 from .constants import STATE_DIR
 from .metadata import clean_title
@@ -22,6 +19,7 @@ from .output import say
 from .util import die, is_collection, norm, without_collection
 
 if TYPE_CHECKING:
+    from .options import Options
     from .transcribe import Credits
 
 
@@ -77,7 +75,7 @@ GENERIC_ORG_WORDS = frozenset(
 )
 
 
-def audible_get(region: str, path: str, params: dict[str, str]) -> dict:
+def audible_get(region: str, path: str, params: dict[str, str]) -> dict[str, Any]:
     query = urllib.parse.urlencode(
         {**params, "response_groups": AUDIBLE_GROUPS, "image_sizes": "500,1024,2400"}
     )
@@ -87,11 +85,12 @@ def audible_get(region: str, path: str, params: dict[str, str]) -> dict:
     )
 
 
-def names_of(p: dict, key: str) -> list[str]:
-    return [a["name"] for a in p.get(key) or [] if a.get("name")]
+def names_of(p: dict[str, Any], key: str) -> list[str]:
+    people: list[dict[str, Any]] = p.get(key) or []
+    return [a["name"] for a in people if a.get("name")]
 
 
-def edition_authors(p: dict) -> list[str]:
+def edition_authors(p: dict[str, Any]) -> list[str]:
     """An edition's authors as a tag should name them: without the people
     Audible lists for an introduction or foreword, and an anthology's dozens
     as 'Various Authors'."""
@@ -113,7 +112,7 @@ def name_similarity(a: str, b: str) -> float:
     return difflib.SequenceMatcher(None, norm(a), norm(b)).ratio()
 
 
-def same_work(p: dict, title: str, author: str) -> bool:
+def same_work(p: dict[str, Any], title: str, author: str) -> bool:
     online = {norm(clean_title(p.get("title") or ""))}
     if not author.strip():  # a collection's book: "Star Wars: Kenobi" is "Kenobi"
         online |= {norm(clean_title(x)) for x in without_collection(p.get("title") or "")}
@@ -124,13 +123,13 @@ def same_work(p: dict, title: str, author: str) -> bool:
     return not local or bool(local & online)
 
 
-def runtime_agrees(p: dict, minutes: float) -> bool:
+def runtime_agrees(p: dict[str, Any], minutes: float) -> bool:
     rt = p.get("runtime_length_min") or 0
     return not rt or abs(rt - minutes) <= max(5.0, 0.03 * rt)
 
 
 def same_edition(
-    p: dict, publisher: str | None, narrator: str | None, minutes: float
+    p: dict[str, Any], publisher: str | None, narrator: str | None, minutes: float
 ) -> str | None:
     """Why p is the same recording as the local files' tags say, or None.
 
@@ -146,11 +145,11 @@ def same_edition(
     return None
 
 
-def credits_edition(p: dict, credits: Credits, minutes: float) -> tuple[int, str] | None:
+def credits_edition(p: dict[str, Any], credits: Credits, minutes: float) -> tuple[int, str] | None:
     """How well p matches what the opening credits say: (score, reason)."""
     if not runtime_agrees(p, minutes):
         return None
-    why = []
+    why: list[str] = []
     if credits.publisher and org_tokens(credits.publisher) & org_tokens(p.get("publisher_name")):
         why.append("publisher")
     if credits.narrator and any(
@@ -162,7 +161,7 @@ def credits_edition(p: dict, credits: Credits, minutes: float) -> tuple[int, str
     return len(why), f"{' and '.join(why)} heard in the opening credits"
 
 
-def describe(p: dict, minutes: float) -> str:
+def describe(p: dict[str, Any], minutes: float) -> str:
     rt = p.get("runtime_length_min") or 0
     diff = f"{rt - minutes:+.0f} min vs yours" if rt else "runtime unknown"
     return (
@@ -172,7 +171,7 @@ def describe(p: dict, minutes: float) -> str:
     )
 
 
-def choose_edition(cands: list[dict], minutes: float) -> dict | None:
+def choose_edition(cands: list[dict[str, Any]], minutes: float) -> dict[str, Any] | None:
     """Ask which edition the files are, if someone is at the terminal."""
     if not (sys.stdin.isatty() and sys.stderr.isatty()):
         return None
@@ -211,22 +210,22 @@ def html_to_text(s: str) -> str:
 
 @dataclass
 class Lookup:
-    work: dict | None = None  # any matching title: author, series
-    edition: dict | None = None  # confirmed recording: everything
+    work: dict[str, Any] | None = None  # any matching title: author, series
+    edition: dict[str, Any] | None = None  # confirmed recording: everything
     reason: str = ""
     authoritative: bool = False  # replaces local tags, not just fills gaps
     others: int = 0  # unconfirmed editions found
 
 
 def lookup_online(
-    args: Namespace,
+    args: Options,
     meta: dict[str, str],
     extra: dict[str, str],
     minutes: float,
     credits: Credits | None,
 ) -> Lookup:
     if args.asin:
-        p = audible_get(args.region, f"/{args.asin}", {}).get("product") or {}
+        p: dict[str, Any] = audible_get(args.region, f"/{args.asin}", {}).get("product") or {}
         if not p.get("title"):
             die(f"ASIN {args.asin} not found on audible.{AUDIBLE_DOMAINS[args.region]}")
         return Lookup(work=p, edition=p, reason="--asin", authoritative=True)
@@ -343,7 +342,7 @@ def apply_lookup(
     summary = strip_blurbs(html_to_text(e.get("publisher_summary") or ""))
     if put("description", summary, when=len(meta.get("description", "")) < 200):
         meta["description"] = meta["synopsis"] = summary
-    ladders = e.get("category_ladders") or []
+    ladders: list[dict[str, Any]] = e.get("category_ladders") or []
     genre = ladders[0]["ladder"][0]["name"] if ladders and ladders[0].get("ladder") else None
     if genre and put("genre", genre, when=not local_tags.get("genre")):
         meta["genre"] = genre
@@ -352,12 +351,12 @@ def apply_lookup(
     return changed
 
 
-def largest_image(p: dict) -> str | None:
-    imgs = p.get("product_images") or {}
+def largest_image(p: dict[str, Any]) -> str | None:
+    imgs: dict[str, str] = p.get("product_images") or {}
     return imgs[max(imgs, key=int)] if imgs else None
 
 
-def audnexus_chapters(asin: str, region: str) -> dict:
+def audnexus_chapters(asin: str, region: str) -> dict[str, Any]:
     data = http_json(f"https://api.audnex.us/books/{asin}/chapters?region={region}", timeout=30)
     if not data.get("chapters"):
         raise LookupError(f"Audnexus has no chapter list for {asin}")
@@ -368,7 +367,7 @@ def audnexus_chapters(asin: str, region: str) -> dict:
 
 LOOKUP_CACHE_DAYS = 30
 _lookup_lock = threading.Lock()
-_lookup_cache: dict[str, dict] | None = None
+_lookup_cache: dict[str, dict[str, Any]] | None = None
 LOOKUP_FIELDS = (
     "asin",
     "title",
@@ -404,7 +403,7 @@ def lookup_cache_file() -> Path:
     return STATE_DIR.expanduser() / "lookups.json"
 
 
-def cached_search(region: str, title: str, author: str) -> list[dict]:
+def cached_search(region: str, title: str, author: str) -> list[dict[str, Any]]:
     """Audible's products for a title (and author), remembered for a month."""
     global _lookup_cache  # noqa: PLW0603 -- loaded on first use, under _lookup_lock
     key = f"{region}|{norm(title)}|{norm(author)}"

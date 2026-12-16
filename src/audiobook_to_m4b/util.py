@@ -5,7 +5,7 @@ import subprocess
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from types import TracebackType
-from typing import NoReturn
+from typing import Any, NoReturn
 lazy import itertools
 lazy import math
 lazy import shlex
@@ -54,8 +54,10 @@ class Traced:
     Set .rc to the exit status before the block ends."""
 
     def __init__(self, cmd: Sequence[str | Path]) -> None:
-        self.cmd = [str(c) for c in cmd]
+        self.cmd: list[str] = [str(c) for c in cmd]
         self.rc: int | None = None
+        self.id: int = 0
+        self.started: float = 0.0
 
     def __enter__(self) -> Traced:
         self.id = next(_trace_ids)
@@ -77,7 +79,7 @@ class Traced:
             output.trace(f"  [{self.id}] {name}: {how}, {took:.2f} s")
 
 
-def run(cmd: list[str]) -> subprocess.CompletedProcess:
+def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     with Traced(cmd) as t:
         # errors="replace": a file name the share mangled can put bytes that
         # aren't UTF-8 into ffmpeg's messages; they mustn't stop the run.
@@ -114,9 +116,14 @@ PLACEHOLDER_RE = re.compile(
 )
 
 
-def tags_of(info: dict) -> dict[str, str]:
+def json_obj(d: dict[str, Any], key: str) -> dict[str, Any]:
+    """The JSON object at d[key]: empty when the key is missing or null."""
+    return d.get(key) or {}
+
+
+def tags_of(info: dict[str, Any]) -> dict[str, str]:
     """Merge format and audio-stream tags, lower-cased keys (format wins)."""
-    tags: dict[str, str] = {}
+    tags: dict[str, object] = {}  # JSON: a tag's value is a string, but check
     for s in info.get("streams", []):
         if s.get("codec_type") == "audio":
             tags.update({k.lower(): v for k, v in s.get("tags", {}).items()})
@@ -156,7 +163,7 @@ def split_long_chapters(
     no chapters. Parts stay under 12 hours (less at high sample rates).
     """
     limit = min(12 * 3600, 0.9 * (2**31 - 1) / (sample_rate or 44100))
-    out = []
+    out: list[tuple[float, float, str]] = []
     for start, end, name in chapters:
         n = math.ceil((end - start) / limit)
         if n <= 1:

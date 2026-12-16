@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import FFprobe, MakeCover, MakeTone, RunMain, StartAbs
 
 from audiobook_to_m4b.library.audit import audit_library
 from audiobook_to_m4b.library.splits import find_splits
@@ -12,7 +13,7 @@ from audiobook_to_m4b.library.splits import find_splits
 pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
 
 
-def mp3(make_tone, out: Path, dur: float = 6, **tags: str) -> Path:
+def mp3(make_tone: MakeTone, out: Path, dur: float = 6, /, **tags: str) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     raw = make_tone(out.with_suffix(".raw.mp3"), "1", dur)
     meta = [x for k, v in tags.items() for x in ("-metadata", f"{k}={v}")]
@@ -23,7 +24,12 @@ def mp3(make_tone, out: Path, dur: float = 6, **tags: str) -> Path:
     return out
 
 
-def long_road(make_tone, parent: Path, names=("Long Road CD1", "Long Road CD2"), **tags: str):
+def long_road(
+    make_tone: MakeTone,
+    parent: Path,
+    names: tuple[str, str] = ("Long Road CD1", "Long Road CD2"),
+    **tags: str,
+):
     """A book in two part folders: two files, then one."""
     for name, count in zip(names, (2, 1)):
         for n in range(1, count + 1):
@@ -38,7 +44,7 @@ def long_road(make_tone, parent: Path, names=("Long Road CD1", "Long Road CD2"),
 
 
 @pytest.fixture
-def root(tmp_path, make_tone, make_cover):
+def root(tmp_path: Path, make_tone: MakeTone, make_cover: MakeCover) -> Path:
     root = tmp_path / "Audiobooks"
     long_road(make_tone, root / "Cy Moor")
     part1 = root / "Cy Moor" / "Long Road CD1"
@@ -52,7 +58,7 @@ def splits_of(root: Path):
     return find_splits(audit_library(root), root)
 
 
-def test_finds_the_parts_and_where_they_go(root):
+def test_finds_the_parts_and_where_they_go(root: Path):
     [sp] = splits_of(root)
     assert sp.blocker is None
     assert sp.base == "Long Road"
@@ -64,21 +70,21 @@ def test_finds_the_parts_and_where_they_go(root):
     assert all(b.has("split") for _, b in sp.parts)
 
 
-def test_bracketed_part_numbers(tmp_path, make_tone):
+def test_bracketed_part_numbers(tmp_path: Path, make_tone: MakeTone):
     root = tmp_path / "Audiobooks"
     long_road(make_tone, root / "Cy Moor", names=("Long Road [01]", "Long Road [02]"))
     [sp] = splits_of(root)
     assert sp.blocker is None and sp.dest == root / "Cy Moor" / "Long Road"
 
 
-def test_parts_in_their_book_folder_merge_there(tmp_path, make_tone):
+def test_parts_in_their_book_folder_merge_there(tmp_path: Path, make_tone: MakeTone):
     root = tmp_path / "Audiobooks"
     long_road(make_tone, root / "Cy Moor" / "Long Road", names=("Part 1", "Part 2"))
     [sp] = splits_of(root)
     assert sp.blocker is None and sp.dest == root / "Cy Moor" / "Long Road"
 
 
-def test_parts_in_a_series_folder_merge_into_their_own(tmp_path, make_tone):
+def test_parts_in_a_series_folder_merge_into_their_own(tmp_path: Path, make_tone: MakeTone):
     root = tmp_path / "Audiobooks"
     series = root / "Cy Moor" / "Roads"
     long_road(make_tone, series)
@@ -87,26 +93,26 @@ def test_parts_in_a_series_folder_merge_into_their_own(tmp_path, make_tone):
     assert sp.blocker is None and sp.dest == series / "Long Road"
 
 
-def test_a_missing_part_blocks(root):
+def test_a_missing_part_blocks(root: Path):
     (root / "Cy Moor" / "Long Road CD2").rename(root / "Cy Moor" / "Long Road CD3")
     [sp] = splits_of(root)
     assert sp.blocker and "parts 1, 3" in sp.blocker
 
 
-def test_a_destination_with_audio_blocks(root, make_tone):
+def test_a_destination_with_audio_blocks(root: Path, make_tone: MakeTone):
     mp3(make_tone, root / "Cy Moor" / "Long Road" / "01.mp3", title="x", artist="Cy Moor")
     [sp] = splits_of(root)
     assert sp.blocker == "Cy Moor/Long Road already holds audio"
 
 
-def test_a_damaged_part_blocks(root):
+def test_a_damaged_part_blocks(root: Path):
     cut = root / "Cy Moor" / "Long Road CD2" / "02.m4b"
     cut.write_bytes(b"\x00\x00\x00\x20ftypM4B \x00\x00\x02\x00M4B isomiso2" + b"\0" * 64)
     [sp] = splits_of(root)
     assert sp.blocker and "Long Road CD2 needs attention first (damaged" in sp.blocker
 
 
-def test_dry_run_changes_nothing(run_main, root, capsys):
+def test_dry_run_changes_nothing(run_main: RunMain, root: Path, capsys: pytest.CaptureFixture[str]):
     before = sorted(p.relative_to(root) for p in root.rglob("*"))
     assert run_main(str(root), "--audit", "--fix", "all", "-n") == 0
     assert sorted(p.relative_to(root) for p in root.rglob("*")) == before
@@ -115,7 +121,7 @@ def test_dry_run_changes_nothing(run_main, root, capsys):
     assert "Cy Moor/Long Road  <-  Long Road CD1, Long Road CD2" in err
 
 
-def test_merge(run_main, root, ffprobe):
+def test_merge(run_main: RunMain, root: Path, ffprobe: FFprobe):
     assert run_main(str(root), "--audit", "--fix", "all") == 0
     book = root / "Cy Moor" / "Long Road"
     merged = book / "Long Road.m4b"
@@ -134,7 +140,9 @@ def test_merge(run_main, root, ffprobe):
     assert splits_of(root) == []
 
 
-def test_merge_carries_progress_and_bookmarks(run_main, root, fake_abs, capsys):
+def test_merge_carries_progress_and_bookmarks(
+    run_main: RunMain, root: Path, fake_abs: StartAbs, capsys: pytest.CaptureFixture[str]
+):
     fake = fake_abs(root)
     fake.scan()
     p1 = fake.item_at("Cy Moor/Long Road CD1")["id"]
@@ -159,7 +167,7 @@ def test_merge_carries_progress_and_bookmarks(run_main, root, fake_abs, capsys):
 # ---- parts of different editions ----------------------------------------------
 
 
-def retag_part2(make_tone, root: Path, rate: int = 22050, **tags: str) -> None:
+def retag_part2(make_tone: MakeTone, root: Path, rate: int = 22050, **tags: str) -> None:
     """Part 2 made again, with these tags (and sample rate)."""
     f = root / "Cy Moor" / "Long Road CD2" / "01.mp3"
     f.unlink()
@@ -172,7 +180,7 @@ def retag_part2(make_tone, root: Path, rate: int = 22050, **tags: str) -> None:
     raw.unlink()
 
 
-def test_a_narrator_that_differs_blocks(root, make_tone):
+def test_a_narrator_that_differs_blocks(root: Path, make_tone: MakeTone):
     retag_part2(make_tone, root, composer="Jo Kim")
     [sp] = splits_of(root)
     # Part 1 names no narrator: nothing to disagree with.
@@ -189,20 +197,22 @@ def test_a_narrator_that_differs_blocks(root, make_tone):
     )
 
 
-def test_a_different_album_or_sample_rate_blocks(root, make_tone):
+def test_a_different_album_or_sample_rate_blocks(root: Path, make_tone: MakeTone):
     retag_part2(make_tone, root, rate=44100, album="Short Road")
     [sp] = splits_of(root)
     assert sp.blocker and "album 'Long Road' in part 1, 'Short Road' in part 2" in sp.blocker
     assert "sample rate 22050 Hz in part 1, 44100 Hz in part 2" in sp.blocker
 
 
-def test_part_numbers_and_extra_names_in_tags_are_one_edition(root, make_tone):
+def test_part_numbers_and_extra_names_in_tags_are_one_edition(root: Path, make_tone: MakeTone):
     retag_part2(make_tone, root, album="Long Road, Part 2", artist="Cy Moor, Jo Kim")
     [sp] = splits_of(root)
     assert sp.blocker is None
 
 
-def test_force_merges_different_editions(run_main, root, make_tone, capsys):
+def test_force_merges_different_editions(
+    run_main: RunMain, root: Path, make_tone: MakeTone, capsys: pytest.CaptureFixture[str]
+):
     retag_part2(make_tone, root, publisher="Other House")
     for f in sorted((root / "Cy Moor" / "Long Road CD1").glob("*.mp3")):
         tmp = f.with_suffix(".tmp.mp3")

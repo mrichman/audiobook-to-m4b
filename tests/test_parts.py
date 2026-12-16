@@ -10,11 +10,15 @@ import math
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
+from conftest import PatchAll, RunMain, make_options
 
 from audiobook_to_m4b import routing
+from audiobook_to_m4b.options import Options
 from audiobook_to_m4b.parts import aac_delay, adts_frames, encode_parts
+from audiobook_to_m4b.plan import BookPlan
 from audiobook_to_m4b.util import BookError
 
 RATE = 22050
@@ -42,11 +46,11 @@ def chirp_book(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def short_parts(patch_all):
+def short_parts(patch_all: PatchAll) -> None:
     patch_all("PART_MIN_SECONDS", 10)
 
 
-def samples(path: Path) -> array.array:
+def samples(path: Path) -> array.array[float]:
     out = subprocess.run(
         ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0",
          "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
@@ -55,7 +59,7 @@ def samples(path: Path) -> array.array:
     return array.array("f", out)
 
 
-def window_errors(a: array.array, b: array.array, size: int = 2048) -> list[float]:
+def window_errors(a: array.array[float], b: array.array[float], size: int = 2048) -> list[float]:
     """RMS of a - b in each window of size samples (over the shorter length)."""
     n = min(len(a), len(b))
     return [
@@ -64,14 +68,22 @@ def window_errors(a: array.array, b: array.array, size: int = 2048) -> list[floa
     ]
 
 
-def build(run_main, capsys, book: Path, out: Path, *opts: str) -> str:
+def build(
+    run_main: RunMain, capsys: pytest.CaptureFixture[str], book: Path, out: Path, *opts: str
+) -> str:
     """Build book to out; returns what it printed to stderr."""
     assert run_main(str(book), "-o", str(out), *opts) == 0
     return capsys.readouterr().err
 
 
 @pytest.fixture
-def aac_pair(chirp_book, tmp_path, run_main, capsys, short_parts):
+def aac_pair(
+    chirp_book: Path,
+    tmp_path: Path,
+    run_main: RunMain,
+    capsys: pytest.CaptureFixture[str],
+    short_parts: None,
+) -> tuple[array.array[float], array.array[float]]:
     """The chirp book encoded to AAC in one piece and in three."""
     whole, parts = tmp_path / "whole.m4b", tmp_path / "parts.m4b"
     err = build(run_main, capsys, chirp_book, whole, *AAC, "--cores", "1")
@@ -83,7 +95,9 @@ def aac_pair(chirp_book, tmp_path, run_main, capsys, short_parts):
 
 
 @pytest.mark.ffmpeg
-def test_aac_parts_join_without_a_gap_or_a_click(aac_pair):
+def test_aac_parts_join_without_a_gap_or_a_click(
+    aac_pair: tuple[array.array[float], array.array[float]],
+):
     whole, parts = aac_pair
     errors = window_errors(whole, parts)
     # A gap, a click or a piece off by a frame differs by about the signal's
@@ -96,14 +110,20 @@ def test_aac_parts_join_without_a_gap_or_a_click(aac_pair):
 
 
 @pytest.mark.ffmpeg
-def test_aac_parts_keep_the_exact_length(aac_pair):
+def test_aac_parts_keep_the_exact_length(aac_pair: tuple[array.array[float], array.array[float]]):
     # The last frame's padding (here 10 samples; up to 1023) is not audio.
     whole, parts = aac_pair
     assert len(parts) == len(whole) == BOUNDS[-1] * RATE
 
 
 @pytest.mark.ffmpeg
-def test_alac_parts_are_identical_to_one_piece(chirp_book, tmp_path, run_main, capsys, short_parts):
+def test_alac_parts_are_identical_to_one_piece(
+    chirp_book: Path,
+    tmp_path: Path,
+    run_main: RunMain,
+    capsys: pytest.CaptureFixture[str],
+    short_parts: None,
+):
     whole, parts = tmp_path / "whole.m4b", tmp_path / "parts.m4b"
     build(run_main, capsys, chirp_book, whole, "--audio", "alac", "--cores", "1")
     err = build(run_main, capsys, chirp_book, parts, "--audio", "alac", "--cores", "3")
@@ -112,16 +132,18 @@ def test_alac_parts_are_identical_to_one_piece(chirp_book, tmp_path, run_main, c
     assert samples(parts) == samples(whole)
 
 
-def plan(mode: str = "aac", minutes: float = 120, rates: tuple[int, ...] = (44100,)):
-    return SimpleNamespace(
+def plan(mode: str = "aac", minutes: float = 120, rates: tuple[int, ...] = (44100,)) -> BookPlan:
+    """Only what encode_parts reads of a plan."""
+    fake: Any = SimpleNamespace(
         audio=SimpleNamespace(mode=mode, sample_rate=44100),
         tracks=[SimpleNamespace(sample_rate=r) for r in rates],
         total=minutes * 60,
     )
+    return fake
 
 
-def opts(cores: int | None = 8, normalize: float | None = None):
-    return SimpleNamespace(cores=cores, normalize=normalize)
+def opts(cores: int | None = 8, normalize: float | None = None) -> Options:
+    return make_options(cores=cores, normalize=normalize)
 
 
 DECODED = [(Path("x.flac"), 1)]
@@ -141,23 +163,23 @@ DECODED = [(Path("x.flac"), 1)]
         (plan(minutes=6000), opts(cores=64), 16),  # never more than 16
     ],
 )
-def test_encode_parts_count(book, args, pieces):
+def test_encode_parts_count(book: BookPlan, args: Options, pieces: int):
     assert encode_parts(book, args, DECODED) == pieces
 
 
-def test_encode_parts_leaves_cores_to_other_builds(monkeypatch):
+def test_encode_parts_leaves_cores_to_other_builds(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(routing, "builds_at_once", 4)
     assert encode_parts(plan(), opts(cores=8), DECODED) == 2
     assert encode_parts(plan(), opts(cores=8), []) == 1  # nothing decoded
 
 
 @pytest.mark.ffmpeg
-def test_aac_delay_is_read_from_the_edit_list(tmp_path):
+def test_aac_delay_is_read_from_the_edit_list(tmp_path: Path):
     assert aac_delay(["-c:a", "aac", "-b:a", "64k"], tmp_path) == 1024
 
 
 @pytest.mark.ffmpeg
-def test_adts_frames(tmp_path):
+def test_adts_frames(tmp_path: Path):
     raw = tmp_path / "a.aac"
     subprocess.run(
         ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=22050:cl=mono",

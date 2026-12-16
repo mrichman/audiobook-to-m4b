@@ -4,13 +4,71 @@ import importlib
 import io
 import pkgutil
 import subprocess
+from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
+from typing import Any, Protocol, final, override
 
 import pytest
+lazy from mutagen.mp4 import MP4, MP4Tags
 
 import audiobook_to_m4b
 from audiobook_to_m4b.cli import main
 from audiobook_to_m4b.media import Probe
+from audiobook_to_m4b.options import Options, parse_args
+from audiobook_to_m4b.util import json_obj
+
+# What the fixtures below hand a test, for its parameters' annotations.
+
+
+class PatchAll(Protocol):
+    def __call__(self, name: str, value: object, /) -> None: ...
+
+
+class RunMain(Protocol):
+    def __call__(self, *argv: str) -> int: ...
+
+
+class MakeTone(Protocol):
+    def __call__(
+        self,
+        out: Path,
+        expr_gate: str,
+        dur: float,
+        *,
+        rate: int = ...,
+        codec: str = ...,
+        extra: list[str] | None = ...,
+        freq: int = ...,
+    ) -> Path: ...
+
+
+class MakeCover(Protocol):
+    def __call__(self, out: Path, size: int = ...) -> Path: ...
+
+
+class FakeMedia(Protocol):
+    def __call__(
+        self,
+        path: Path,
+        *,
+        duration: float = ...,
+        codec: str = ...,
+        rate: int = ...,
+        channels: int = ...,
+        bit_rate: int = ...,
+        tags: dict[str, str] | None = ...,
+        chapters: list[tuple[float, float, str]] | None = ...,
+        cover: int | None = ...,
+    ) -> Path: ...
+
+
+type FFprobe = Callable[[Path], dict[str, Any]]
+
+
+class StartAbs(Protocol):
+    def __call__(self, root: Path | None = None) -> FakeAbs: ...
+
 
 # Every module of the package (not __main__, which would run the program).
 MODULES = [
@@ -21,14 +79,14 @@ MODULES = [
 
 
 @pytest.fixture
-def patch_all(monkeypatch):
+def patch_all(monkeypatch: pytest.MonkeyPatch) -> PatchAll:
     """Replace a function or value in every module that refers to it by name.
 
     A module that does `from .audible import audible_get` holds its own
     reference, so patching only the defining module would miss its callers.
     """
 
-    def patch(name: str, value) -> None:
+    def patch(name: str, value: object, /) -> None:
         hits = [mod for mod in MODULES if name in vars(mod)]
         assert hits, f"no module of the package has {name!r}"
         for mod in hits:
@@ -37,19 +95,38 @@ def patch_all(monkeypatch):
     return patch
 
 
+def mp4_tags(path: Path) -> MP4Tags:
+    """The MP4 tags of a file the program wrote (it always writes some)."""
+    tags = MP4(str(path)).tags
+    assert tags is not None
+    return tags
+
+
+# A config file that doesn't exist, so tests never read the user's own.
+NO_CONFIG = str(Path(__file__).parent / "no-such-config.toml")
+
+
+def make_options(*argv: str, **fields: Any) -> Options:
+    """Options as the command line makes them from argv (in the current
+    folder, without a config file), then with fields changed:
+    make_options("--audio", "aac", cores=2)."""
+    return replace(parse_args([".", "--config", NO_CONFIG, *argv]), **fields)
+
+
 MEDIA_TOOLS = {"ffmpeg", "ffprobe", "whisper"}
 
 
 @pytest.fixture(autouse=True)
-def media_tools_only_when_marked(request, monkeypatch):
+def media_tools_only_when_marked(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A test runs ffmpeg, ffprobe or whisper only if marked ffmpeg, so that
     `pytest -m "not ffmpeg"` is the suite that needs none of them."""
     if request.node.get_closest_marker("ffmpeg"):
         return
-    real = subprocess.Popen
 
-    class Guarded(real):
-        def __init__(self, args, *a, **kw):
+    class Guarded(subprocess.Popen[Any]):
+        def __init__(self, args: Any, *a: Any, **kw: Any) -> None:
             cmd = args if isinstance(args, str) else str(next(iter(args), ""))
             if Path(cmd.split()[0] if cmd else "").name in MEDIA_TOOLS:
                 pytest.fail(f"runs {cmd.split()[0]}; mark the test @pytest.mark.ffmpeg")
@@ -59,7 +136,7 @@ def media_tools_only_when_marked(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def own_state_dir(tmp_path, patch_all):
+def own_state_dir(tmp_path: Path, patch_all: PatchAll) -> None:
     """Failure records, build logs and caches go to the test's folder, not
     ~/.local/state, where they'd mix with the user's own."""
     patch_all("STATE_DIR", tmp_path / "state")
@@ -96,17 +173,17 @@ def cover(out: Path, size: int = 300) -> Path:
 
 
 @pytest.fixture
-def make_tone():
+def make_tone() -> MakeTone:
     return tone
 
 
 @pytest.fixture
-def make_cover():
+def make_cover() -> MakeCover:
     return cover
 
 
 @pytest.fixture
-def run_main(monkeypatch, tmp_path):
+def run_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> RunMain:
     """Call main() with argv, without reading the user's config file."""
 
     def go(*argv: str) -> int:
@@ -117,11 +194,11 @@ def run_main(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def fake_media(patch_all):
+def fake_media(patch_all: PatchAll) -> FakeMedia:
     """Files described rather than made: ffprobe's answers come from the
     description (an empty file stands on disk), so tests of what's built on
     top of it need no FFmpeg. Returns add(path, ...) -> path."""
-    described: dict[Path, dict] = {}
+    described: dict[Path, dict[str, Any]] = {}
 
     def add(
         path: Path,
@@ -137,7 +214,7 @@ def fake_media(patch_all):
     ) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
-        streams: list[dict] = [
+        streams: list[dict[str, Any]] = [
             {
                 "index": 0,
                 "codec_type": "audio",
@@ -188,7 +265,7 @@ def fake_media(patch_all):
     return add
 
 
-def probe(path: Path) -> dict:
+def probe(path: Path) -> dict[str, Any]:
     import json
 
     out = subprocess.run(
@@ -211,7 +288,7 @@ def probe(path: Path) -> dict:
 
 
 @pytest.fixture
-def ffprobe():
+def ffprobe() -> FFprobe:
     return probe
 
 
@@ -230,32 +307,34 @@ class FakeAbs:
     doesn't honor .ignore, as the real file watcher doesn't for _replaced/.
     """
 
-    TOKEN = "secret"
+    TOKEN: str = "secret"
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path) -> None:
         import http.server
         import threading
 
-        self.root = root
-        self.library = {
+        self.root: Path = root
+        self.library: dict[str, Any] = {
             "id": "lib1",
             "name": "Audiobooks",
             "folders": [{"fullPath": str(root.resolve())}],
         }
-        self.items: dict[str, dict] = {}
-        self.progress: dict[str, dict] = {}
-        self.bookmarks: list[dict] = []
-        self.log: list[tuple[str, str, dict | None]] = []
+        self.items: dict[str, dict[str, Any]] = {}
+        self.progress: dict[str, dict[str, Any]] = {}
+        self.bookmarks: list[dict[str, Any]] = []
+        self.log: list[tuple[str, str, dict[str, Any] | None]] = []
         self.fail_next: list[int] = []  # statuses to answer with before serving again
-        self.search_finds = True  # False: the search misses, as fuzzy search can
-        self._ids = 0
+        self.search_finds: bool = True  # False: the search misses, as fuzzy search can
+        self._ids: int = 0
         fake = self
 
+        @final
         class Handler(http.server.BaseHTTPRequestHandler):
-            def log_message(self, format, *args):
+            @override
+            def log_message(self, format: str, *args: Any) -> None:
                 pass
 
-            def _serve(self):
+            def _serve(self) -> None:
                 import json
                 import urllib.parse
 
@@ -263,10 +342,10 @@ class FakeAbs:
                 query = dict(urllib.parse.parse_qsl(url.query))
                 n = int(self.headers.get("Content-Length") or 0)
                 raw = self.rfile.read(n) if n else b""
-                body = json.loads(raw) if raw else None
+                body: dict[str, Any] | None = json.loads(raw) if raw else None
                 fake.log.append((self.command, url.path, body))
                 if self.headers.get("Authorization") != f"Bearer {FakeAbs.TOKEN}":
-                    status, out = 401, {"error": "Unauthorized"}
+                    status, out = 401, dict[str, Any](error="Unauthorized")
                 elif fake.fail_next:
                     status, out = fake.fail_next.pop(0), {"error": "busy"}
                 else:
@@ -280,8 +359,9 @@ class FakeAbs:
 
             do_GET = do_POST = do_PATCH = do_DELETE = _serve
 
+        self.httpd: http.server.ThreadingHTTPServer
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        self.url: str = f"http://127.0.0.1:{self.httpd.server_address[1]}"
         threading.Thread(target=self.httpd.serve_forever, args=(0.02,), daemon=True).start()
 
     def close(self) -> None:
@@ -292,7 +372,7 @@ class FakeAbs:
         """Command-line options pointing the program at this server."""
         return ["--abs-scan", "--abs-url", self.url, "--abs-token", self.TOKEN]
 
-    def calls(self, method: str, prefix: str = "") -> list[tuple[str, dict | None]]:
+    def calls(self, method: str, prefix: str = "") -> list[tuple[str, dict[str, Any] | None]]:
         return [(p, b) for m, p, b in self.log if m == method and p.startswith(prefix)]
 
     # -- library state
@@ -332,23 +412,26 @@ class FakeAbs:
                 it["isMissing"] = True
 
     @staticmethod
-    def _chapters(files: list[Path]) -> list[dict]:
+    def _chapters(files: list[Path]) -> list[dict[str, Any]]:
         if len(files) != 1:
             return []
+        chapters: list[dict[str, Any]] = probe(files[0]).get("chapters") or []
         return [
             {
                 "id": i,
                 "start": float(c["start_time"]),
                 "end": float(c["end_time"]),
-                "title": (c.get("tags") or {}).get("title") or "",
+                "title": json_obj(c, "tags").get("title") or "",
             }
-            for i, c in enumerate(probe(files[0]).get("chapters", []))
+            for i, c in enumerate(chapters)
         ]
 
-    def item_at(self, rel: str) -> dict:
+    def item_at(self, rel: str) -> dict[str, Any]:
         return next(it for it in self.items.values() if it["relPath"] == rel)
 
-    def route(self, method: str, path: str, query: dict, body):
+    def route(
+        self, method: str, path: str, query: dict[str, str], body: dict[str, Any] | None
+    ) -> tuple[int, dict[str, Any]]:
         parts = path.strip("/").split("/")
         lib = self.library["id"]
         match method, parts:
@@ -373,26 +456,32 @@ class FakeAbs:
                 del self.items[iid]
                 return 200, {}
             case "POST", ["api", "items", iid, "chapters"] if iid in self.items:
-                self.items[iid]["media"]["chapters"] = body["chapters"]
+                self.items[iid]["media"]["chapters"] = (body or {})["chapters"]
                 return 200, {"success": True}
             case "GET", ["api", "me"]:
                 return 200, {"bookmarks": self.bookmarks}
             case "GET", ["api", "me", "progress", iid] if iid in self.progress:
                 return 200, self.progress[iid]
             case "PATCH", ["api", "me", "progress", iid]:
-                self.progress[iid] = {**self.progress.get(iid, {}), **body}
+                self.progress[iid] = {**self.progress.get(iid, {}), **(body or {})}
                 return 200, {}
             case "POST", ["api", "me", "item", iid, "bookmark"]:
-                self.bookmarks.append({"libraryItemId": iid, **body})
+                self.bookmarks.append({"libraryItemId": iid, **(body or {})})
                 return 200, {}
+            case _:
+                pass
         return 404, {"error": "Not Found"}
 
 
+def no_sleep(_seconds: float) -> None:
+    pass
+
+
 @pytest.fixture
-def fake_abs(tmp_path, monkeypatch):
+def fake_abs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[StartAbs]:
     """Start a FakeAbs for tmp_path/"Audiobooks" (call it with another root),
     with sleeps between polls and retries skipped."""
-    monkeypatch.setattr("time.sleep", lambda s: None)
+    monkeypatch.setattr("time.sleep", no_sleep)
     servers: list[FakeAbs] = []
 
     def start(root: Path | None = None) -> FakeAbs:

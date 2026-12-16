@@ -26,6 +26,7 @@ classifiers = [
 
 [project.urls]
 Homepage = "https://github.com/mrichman/audiobook-to-m4b"
+Documentation = "https://mrichman.github.io/audiobook-to-m4b/"
 Issues = "https://github.com/mrichman/audiobook-to-m4b/issues"
 Changelog = "https://github.com/mrichman/audiobook-to-m4b/releases"
 Container = "https://github.com/mrichman/audiobook-to-m4b/pkgs/container/audiobook-to-m4b"
@@ -36,6 +37,12 @@ audiobook-to-m4b = "audiobook_to_m4b.cli:main"
 [build-system]
 requires = ["uv_build>=0.13.8,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+# Finder's and editors' droppings in src/ must not reach the sdist or wheel.
+# (A pattern without a slash matches at any depth.)
+source-exclude = [".DS_Store", "*.swp", '*\~']
+wheel-exclude = [".DS_Store", "*.swp", '*\~']
 
 [tool.ruff]
 line-length = 100
@@ -91,6 +98,7 @@ skip_covered = true
 dev = [
     "argparse-manpage>=4.8",
     "basedpyright>=1.40.2",
+    "check-wheel-contents>=0.6.3",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.9.0",
@@ -104,12 +112,18 @@ include = ["src", "tests", "scripts"]
 pythonVersion = "3.15"
 venvPath = "."
 venv = ".venv"
-typeCheckingMode = "standard"
+typeCheckingMode = "recommended"
+# Off, each for a reason:
+reportAny = false  # ffprobe's output and the web APIs' replies are JSON: dict[str, Any]
+reportExplicitAny = false  # ... and say so
+reportUnusedCallResult = false  # calls made for what they do (run, move, pop)
+reportImplicitStringConcatenation = false  # long messages are split over lines on purpose
+reportImportCycles = false  # only through type-only and lazy imports; none at run time
 
-# Tests pass None and SimpleNamespace stand-ins on purpose, and index into
-# results they have just asserted on.
+# Tests are checked as strictly, except where pytest's way of working differs.
 [[tool.basedpyright.executionEnvironments]]
 root = "tests"
-reportOptionalMemberAccess = false
-reportOptionalSubscript = false
-reportArgumentType = false
+reportUnusedParameter = false  # fixtures requested for what they do; fakes match the real signature
+reportPrivateUsage = false  # tests look inside
+reportUnknownLambdaType = false  # stand-in lambdas handed to monkeypatch.setattr and patch_all,
+reportUnknownArgumentType = false  # ... which take any value

@@ -1,8 +1,8 @@
 """Many books: every folder below a directory that holds audio (--batch)."""
 
 import os
-from argparse import Namespace
 from pathlib import Path
+from typing import TYPE_CHECKING
 lazy import time
 
 from .build import build_book
@@ -14,11 +14,14 @@ from .plan import plan_book, print_plan
 from .probe import audit_probe
 from .util import BookError, natural_key, pmap
 
+if TYPE_CHECKING:
+    from .options import Options
+
 
 def find_book_dirs(root: Path, skip: list[Path]) -> list[Path]:
     """Folders under root that directly contain audio files."""
     skip_r = [p.resolve() for p in skip]
-    found = []
+    found: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root):
         here = Path(dirpath).resolve()
         dirnames[:] = sorted(
@@ -45,7 +48,7 @@ def up_to_date(d: Path) -> bool:
     return max(p.stat().st_mtime for p in outputs) >= newest_src
 
 
-def batch_one(d: Path, args: Namespace) -> Path | None:
+def batch_one(d: Path, args: Options) -> Path | None:
     plan = plan_book(d, args)
     if (
         args.output_dir
@@ -59,7 +62,7 @@ def batch_one(d: Path, args: Namespace) -> Path | None:
     return None if args.dry_run else build_book(plan, args)
 
 
-def run_batch(root: Path, args: Namespace) -> tuple[list[Path], list[tuple[str, str]]]:
+def run_batch(root: Path, args: Options) -> tuple[list[Path], list[tuple[str, str]]]:
     skip = [Path(x).expanduser() for x in (args.archive_sources, args.output_dir) if x]
     books = find_book_dirs(root, skip)
     if not books:
@@ -70,7 +73,7 @@ def run_batch(root: Path, args: Namespace) -> tuple[list[Path], list[tuple[str, 
     def name(d: Path) -> str:
         return str(d.relative_to(root)) if d != root else d.name
 
-    todo = []
+    todo: list[Path] = []
     for d in books:
         if not args.force and not args.output_dir and up_to_date(d):
             say(f"up to date: {name(d)}; skipping (use --force to rebuild)")
@@ -91,7 +94,7 @@ def run_batch(root: Path, args: Namespace) -> tuple[list[Path], list[tuple[str, 
     files = {d: find_audio(d, None) for d in todo}
     every = [f for fs in files.values() for f in fs]
     info = dict(zip(every, pmap(audit_probe, every)))
-    jobs = []
+    jobs: list[Job] = []
     for d in todo:
         fs = files[d]
         secs = sum(info[f]["duration"] for f in fs)

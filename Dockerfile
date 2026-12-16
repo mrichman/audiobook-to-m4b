@@ -11,19 +11,21 @@
 #   docker build --target test .
 
 # The versions are written in the FROM lines, not ARGs, so Dependabot can
-# propose updates to them.
-FROM ghcr.io/astral-sh/uv:0.13.17 AS uv
+# propose updates to them. Each is pinned by digest as well, so a tag that's
+# moved (or a registry that's been tampered with) can't change what's built;
+# Dependabot updates the tag and the digest together.
+FROM ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
 # Static FFmpeg builds (amd64 and arm64). Debian's FFmpeg 7.1 writes MP3 in
 # .m4b (--audio copy) with a wrong length, which the checks then refuse.
-FROM mwader/static-ffmpeg:9.1 AS ffmpeg
+FROM mwader/static-ffmpeg:9.1@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 AS ffmpeg
 
 # Python and FFmpeg: what both the tests and the final image run on.
-FROM python:3.15-slim AS base
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS base
 COPY --from=ffmpeg /ffmpeg /ffprobe /usr/local/bin/
 ENV PYTHONUNBUFFERED=1
 
 # The program in a virtual environment at /app/.venv, from the lockfile.
-FROM python:3.15-slim AS build
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS build
 COPY --from=uv /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
@@ -63,7 +65,7 @@ ENTRYPOINT ["audiobook-to-m4b"]
 
 # OpenAI Whisper in a virtual environment of its own, on PyTorch's CPU-only
 # wheels (the CUDA ones are gigabytes larger and need no GPU here).
-FROM python:3.15-slim AS whisper-build
+FROM python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS whisper-build
 COPY --from=uv /uv /bin/uv
 ENV UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 COPY docker/whisper-requirements.txt docker/whisper-overrides.txt /tmp/

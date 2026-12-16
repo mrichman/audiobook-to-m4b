@@ -4,8 +4,9 @@ import argparse
 import platform
 import shutil
 import sys
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast, override
 lazy import importlib.metadata
 lazy import tomllib
 
@@ -15,6 +16,100 @@ from .audible import AUDIBLE_DOMAINS
 from .constants import CONFIG_PATH, DEFAULT_ARCHIVE, LIBRARY_ARCHIVE, STATE_DIR
 from .media import ffmpeg_release, whisper_version
 from .output import warn
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Options:
+    """What a run was asked to do: the command line over the config file.
+
+    parse_args() makes one; build_parser() holds each option's default and
+    help, and a test checks that the fields here match its options one for
+    one. Change one for a step with dataclasses.replace(options, ...).
+    """
+
+    directory: str
+    config: str
+    # output
+    output: str | None
+    output_dir: str | None
+    layout: Literal["flat", "author-title", "abs"]
+    replace_existing: bool
+    force: bool
+    dry_run: bool
+    debug: bool
+    quiet: bool
+    interactive: bool
+    batch: bool
+    verify: bool
+    report: bool
+    archive_sources: str | None
+    # library
+    audit: bool
+    organize: bool
+    fix: Literal["playback", "all"] | None
+    clean: bool
+    dedupe: bool
+    yes: bool
+    collection_folders: list[str] | None
+    fill: Literal["both", "chapters", "covers"] | None
+    limit: int | None
+    jobs: int
+    cores: int | None
+    min_free: float
+    retry_failed: bool
+    notify: str | None
+    notify_on: Literal["change", "failure", "always"]
+    only: str | None
+    restore: str | None
+    purge_replaced: float | None
+    json: bool
+    deep: bool
+    # audio
+    audio: Literal["auto", "copy", "alac", "aac"]
+    normalize: float | None
+    bitrate: str | None
+    sample_rate: int | None
+    channels: Literal[1, 2] | None
+    encoder: str | None
+    # chapters
+    chapters: Literal["auto", "title", "filename", "number", "embedded", "silence", "audible"]
+    silence_db: float
+    silence_min: float
+    chapter_titles: str | None
+    # metadata
+    title: str | None
+    author: str | None
+    narrator: str | None
+    year: str | None
+    genre: str | None
+    description: str | None
+    publisher: str | None
+    series: str | None
+    series_part: str | None
+    raw_title: bool
+    clean_title: bool
+    cover: str | None
+    cover_source: Literal["auto", "local", "online"]
+    # online
+    lookup: bool
+    asin: str | None
+    audible_tolerance: float
+    region: str
+    listen: bool
+    whisper: str | None
+    whisper_model: str
+    # Audiobookshelf
+    abs_scan: bool
+    abs_sync_chapters: bool
+    abs_url: str | None
+    abs_token: str | None
+    abs_library: str | None
+    # Not options: set for one step of a library fix.
+    strip_part: bool = False  # merging a split book: drop "Part 1" from its title
+    author_fallback: str | None = None  # the library's author folder, if tags name nobody
+
+
+INTERNAL_FIELDS = ("strip_part", "author_fallback")
 
 
 def version_report(whisper: str | None = None) -> str:
@@ -39,6 +134,7 @@ class VersionAction(argparse.Action):
         kw.setdefault("help", "show the versions of this program, Python, FFmpeg and Whisper")
         super().__init__(option_strings, dest, nargs=0, default=argparse.SUPPRESS, **kw)
 
+    @override
     def __call__(
         self,
         parser: argparse.ArgumentParser,
@@ -69,6 +165,8 @@ def build_parser() -> argparse.ArgumentParser:
     shtab.add_argument_to(
         ap, ["--completion"], help="print a completion script for this shell, e.g. zsh"
     )
+    # --completion prints and exits; leave nothing behind for Options.
+    next(a for a in ap._actions if a.dest == "completion").default = argparse.SUPPRESS
 
     g = ap.add_argument_group("output")
     g.add_argument(
@@ -425,13 +523,13 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def load_config(path: Path, ap: argparse.ArgumentParser) -> dict:
+def load_config(path: Path, ap: argparse.ArgumentParser) -> dict[str, Any]:
     if not path.is_file():
         return {}
     with path.open("rb") as fh:
         data = tomllib.load(fh)
     actions = {a.dest: a for a in ap._actions}
-    cfg = {}
+    cfg: dict[str, Any] = {}
     for k, v in data.items():
         key = k.replace("-", "_")
         if key in actions and key not in ("directory", "config", "help", "version"):
@@ -453,8 +551,9 @@ def config_value(action: argparse.Action, v: Any) -> Any:  # noqa: ANN401 -- any
         return v
     if action.nargs == "?" and v is True:  # "fix = true" is a bare --fix
         return action.const
-    if isinstance(action, argparse._AppendAction):
-        return [scalar(action, x) for x in (v if isinstance(v, list) else [v])]
+    if isinstance(action, argparse._AppendAction):  # pyright: ignore[reportPrivateUsage]  # no public name
+        vs = cast("list[Any]", v) if isinstance(v, list) else [v]
+        return [scalar(action, x) for x in vs]
     return scalar(action, v)
 
 
@@ -477,7 +576,7 @@ def scalar(action: argparse.Action, v: Any) -> Any:  # noqa: ANN401 -- any TOML 
     return v
 
 
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> Options:
     ap = build_parser()
     pre, _ = ap.parse_known_args(argv)
     ap.set_defaults(**load_config(Path(pre.config).expanduser(), ap))
@@ -502,4 +601,4 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ap.error("--audit works on the library in DIRECTORY; drop --batch/-o/--output-dir")
     if args.jobs < 1:
         ap.error("--jobs must be 1 or more")
-    return args
+    return Options(**vars(args))

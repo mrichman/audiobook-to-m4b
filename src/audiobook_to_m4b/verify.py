@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from .constants import APPLE_PLAYABLE
 from .metadata import read_mp4_extras
 from .output import say
-from .util import fmt_time, pmap, run
+from .util import fmt_time, json_obj, pmap, run
 
 if TYPE_CHECKING:
     from .plan import BookPlan
@@ -73,7 +73,7 @@ def verify_output(
         errors.append(
             "the QuickTime chapter track is missing, so Apple/iOS players won't show chapters"
         )
-    if cover_used and not any((s.get("disposition") or {}).get("attached_pic") for s in streams):
+    if cover_used and not any(json_obj(s, "disposition").get("attached_pic") for s in streams):
         errors.append("the cover is missing")
     dur = float(info.get("format", {}).get("duration") or 0)
     if abs(dur - plan.total) > max(2.0, plan.total * 0.001):

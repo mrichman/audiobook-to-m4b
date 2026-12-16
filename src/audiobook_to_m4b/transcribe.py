@@ -3,10 +3,9 @@
 import json
 import re
 import shutil
-from argparse import Namespace
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 lazy import itertools
 lazy import statistics
 lazy import tempfile
@@ -17,6 +16,7 @@ from .util import die, pmap, run
 
 if TYPE_CHECKING:
     from .discovery import Track
+    from .options import Options
 
 
 @dataclass
@@ -33,7 +33,7 @@ class Clip:
     pauses: list[tuple[float, float]]
 
 
-def whisper_exe(args: Namespace) -> str | None:
+def whisper_exe(args: Options) -> str | None:
     return shutil.which(args.whisper or "whisper")
 
 
@@ -103,7 +103,7 @@ def extract_clip(
     return out
 
 
-def transcribe(wavs: list[Path], args: Namespace, outdir: Path) -> list[Clip]:
+def transcribe(wavs: list[Path], args: Options, outdir: Path) -> list[Clip]:
     """Word-timed transcripts of short clips, plus the pauses in each clip."""
     exe = whisper_exe(args)
     if not exe:
@@ -134,7 +134,7 @@ def transcribe(wavs: list[Path], args: Namespace, outdir: Path) -> list[Clip]:
         cmd += ["--language", "en"]
     out = run(cmd)
     pauses = pmap(lambda w: detect_silence(w, -40, 0.45), wavs)
-    clips = []
+    clips: list[Clip] = []
     for wav, ps in zip(wavs, pauses):
         f = outdir / f"{wav.stem}.json"
         if not f.exists():
@@ -164,6 +164,7 @@ class Credits:
     year: str | None = None
     text: str = ""
 
+    @override
     def __str__(self) -> str:
         bits = [
             f"narrated by {self.narrator}" if self.narrator else None,
@@ -203,7 +204,7 @@ def parse_credits(text: str) -> Credits:
 
 
 def listen_to_credits(
-    tracks: list[Track], file_starts: list[float], args: Namespace
+    tracks: list[Track], file_starts: list[float], args: Options
 ) -> Credits | None:
     if not whisper_exe(args):
         note(
@@ -303,7 +304,7 @@ _STANDALONE = frozendict(
 def smart_title(s: str) -> str:
     """Title-case text from a transcript, leaving small words and names alone."""
     words = s.split()
-    out = []
+    out: list[str] = []
     for i, w in enumerate(words):
         core = w.lower().strip("\"'“”‘’")
         if 0 < i < len(words) - 1 and core in _SMALL_WORDS:
@@ -411,7 +412,7 @@ def parse_spoken_heading(clip: Clip, *, anywhere: bool = False) -> SpokenHeading
 
 
 def narration_titles(
-    tracks: list[Track], file_starts: list[float], starts: list[float], args: Namespace
+    tracks: list[Track], file_starts: list[float], starts: list[float], args: Options
 ) -> tuple[list[str | None], str]:
     """A title for each chapter from the heading its narrator reads."""
     with tempfile.TemporaryDirectory(prefix="m4b-narration-") as tmp:

@@ -2,10 +2,9 @@
 
 import os
 import re
-from argparse import Namespace
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 lazy import math
 lazy import statistics
 
@@ -37,6 +36,7 @@ if TYPE_CHECKING:
     from .audible import Lookup
     from .discovery import Track
     from .encode import AudioPlan
+    from .options import Options
     from .transcribe import Credits
 
 
@@ -114,7 +114,7 @@ def existing_copy(root: Path, title: str, author: str) -> tuple[Path, list[Path]
 
 
 def output_for(
-    d: Path, meta: dict[str, str], extra: dict[str, str], args: Namespace
+    d: Path, meta: dict[str, str], extra: dict[str, str], args: Options
 ) -> tuple[Path, list[Path]]:
     """Where the book goes, and the old copies it replaces there."""
     replaces: list[Path] = []
@@ -147,7 +147,7 @@ def output_for(
 
 
 def plan_book(
-    d: Path, args: Namespace, files: list[Path] | None = None, cover_dir: Path | None = None
+    d: Path, args: Options, files: list[Path] | None = None, cover_dir: Path | None = None
 ) -> BookPlan:
     """Plan the book in folder d (its audio files, or the files given, which
     can sit elsewhere: the parts of a book split across folders)."""
@@ -227,7 +227,7 @@ def plan_book(
     starts: list[float]
     titles: list[str | None]
     asin = (lk.edition.get("asin") if lk and lk.edition else None) or extra.get("asin")
-    audnexus: dict | None = None
+    audnexus: dict[str, Any] | None = None
     if mode == "audible" or titles_spec == "audible":
         if not asin:
             die("Audible chapters need the edition's ASIN: use --lookup or --asin")

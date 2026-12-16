@@ -1,11 +1,13 @@
 """The Audiobookshelf calls, against a fake server over real HTTP (conftest.FakeAbs)."""
 
-import argparse
 import shutil
 import unicodedata
 import urllib.error
+from pathlib import Path
+from typing import Any
 
 import pytest
+from conftest import FakeAbs, MakeTone, RunMain, StartAbs, make_options
 
 from audiobook_to_m4b.audiobookshelf import (
     AbsServer,
@@ -15,11 +17,12 @@ from audiobook_to_m4b.audiobookshelf import (
     abs_progress,
     abs_sync_chapters,
 )
+from audiobook_to_m4b.options import Options
 
 pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
 
 
-def chaptered(make_tone, out, titles: list[str], dur: float = 12):
+def chaptered(make_tone: MakeTone, out: Path, titles: list[str], dur: float = 12):
     """An AAC .m4b with evenly spaced chapters."""
     import subprocess
 
@@ -46,7 +49,9 @@ def chaptered(make_tone, out, titles: list[str], dur: float = 12):
 
 
 @pytest.fixture
-def shelf(tmp_path, make_tone, fake_abs):
+def shelf(
+    tmp_path: Path, make_tone: MakeTone, fake_abs: StartAbs
+) -> tuple[Path, FakeAbs, AbsServer]:
     """A library of two books, scanned by a fake server; returns (root, server, AbsServer)."""
     root = tmp_path / "Audiobooks"
     chaptered(make_tone, root / "Ann Lee" / "Sky" / "Sky.m4b", ["One", "Two"])
@@ -57,39 +62,37 @@ def shelf(tmp_path, make_tone, fake_abs):
     return root, fake, client
 
 
-def abs_args(fake, **kw) -> argparse.Namespace:
-    return argparse.Namespace(
-        abs_url=fake.url,
-        abs_token=fake.TOKEN,
-        abs_library=kw.get("library"),
-        abs_sync_chapters=True,
-    )
+def abs_args(fake: FakeAbs, **fields: Any) -> Options:
+    fields = {"abs_url": fake.url, "abs_token": fake.TOKEN, "abs_sync_chapters": True, **fields}
+    return make_options(**fields)
 
 
-def test_item_found_by_search_and_by_listing(shelf):
+def test_item_found_by_search_and_by_listing(shelf: tuple[Path, FakeAbs, AbsServer]):
     root, fake, client = shelf
     sky = root / "Ann Lee" / "Sky" / "Sky.m4b"
-    assert abs_item_for(client, sky, "Sky")["relPath"] == "Ann Lee/Sky"
+    assert (it := abs_item_for(client, sky, "Sky")) and it["relPath"] == "Ann Lee/Sky"
     # A title the fuzzy search misses is still found in the listing.
     fake.search_finds = False
-    assert abs_item_for(client, sky, "Ann Lee 1 - Sky")["relPath"] == "Ann Lee/Sky"
+    assert (it := abs_item_for(client, sky, "Ann Lee 1 - Sky")) and it["relPath"] == "Ann Lee/Sky"
     # A search that finds only another book falls back to the listing.
     fake.search_finds = True
     river = abs_item_for(client, root / "Bo Day" / "River" / "River.m4b", "Sky")
     assert river is not None and river["relPath"] == "Bo Day/River"
 
 
-def test_item_is_stale_until_the_new_file_is_scanned(shelf, make_tone):
+def test_item_is_stale_until_the_new_file_is_scanned(
+    shelf: tuple[Path, FakeAbs, AbsServer], make_tone: MakeTone
+):
     root, fake, client = shelf
     sky = root / "Ann Lee" / "Sky" / "Sky.m4b"
     chaptered(make_tone, sky, ["One", "Two", "Three"], dur=20)  # rebuilt, larger
-    assert abs_item_for(client, sky, "Sky")["stale"]
+    assert (it := abs_item_for(client, sky, "Sky")) and it["stale"]
     fake.scan()
     item = abs_item_for(client, sky, "Sky")
     assert item is not None and "stale" not in item
 
 
-def test_paths_match_across_unicode_forms(tmp_path, make_tone, fake_abs):
+def test_paths_match_across_unicode_forms(tmp_path: Path, make_tone: MakeTone, fake_abs: StartAbs):
     root = tmp_path / "Audiobooks"
     nfc = unicodedata.normalize("NFC", "Albert-László Barabási")
     book = chaptered(make_tone, root / nfc / "Linked" / "Linked.m4b", ["One"])
@@ -102,23 +105,26 @@ def test_paths_match_across_unicode_forms(tmp_path, make_tone, fake_abs):
     assert abs_item_for(client, book, "Linked") is not None
 
 
-def test_connect_picks_the_library_holding_the_files(shelf):
+def test_connect_picks_the_library_holding_the_files(shelf: tuple[Path, FakeAbs, AbsServer]):
     root, fake, _ = shelf
     srv = abs_connect(abs_args(fake), [root / "Ann Lee" / "Sky"])
     assert srv is not None and srv.library["id"] == "lib1"
-    assert abs_connect(abs_args(fake, library="audiobooks"), []) is not None
+    assert abs_connect(abs_args(fake, abs_library="audiobooks"), []) is not None
 
 
-def test_connect_without_a_token_warns(shelf, capsys, monkeypatch):
+def test_connect_without_a_token_warns(
+    shelf: tuple[Path, FakeAbs, AbsServer],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+):
     _, fake, _ = shelf
     monkeypatch.delenv("ABS_TOKEN", raising=False)
-    args = abs_args(fake)
-    args.abs_token = None
+    args = abs_args(fake, abs_token=None)
     assert abs_connect(args, []) is None
     assert "--abs-token" in capsys.readouterr().err
 
 
-def test_retries_a_busy_server_but_not_a_bookmark(shelf):
+def test_retries_a_busy_server_but_not_a_bookmark(shelf: tuple[Path, FakeAbs, AbsServer]):
     _, fake, client = shelf
     fake.fail_next = [503, 503]
     assert client.get("/api/me") == {"bookmarks": []}
@@ -129,17 +135,19 @@ def test_retries_a_busy_server_but_not_a_bookmark(shelf):
     fake.fail_next = [404]
     with pytest.raises(urllib.error.HTTPError):
         client.get("/api/me")  # a 4xx isn't tried again
-    assert len([1 for m, p, _ in fake.log if p == "/api/me"]) == 4
+    assert len([1 for _, p, _ in fake.log if p == "/api/me"]) == 4
 
 
-def test_progress_is_none_when_never_started(shelf):
+def test_progress_is_none_when_never_started(shelf: tuple[Path, FakeAbs, AbsServer]):
     _, fake, client = shelf
     assert abs_progress(client, "li_1") is None
     fake.progress["li_1"] = {"currentTime": 5.0}
     assert abs_progress(client, "li_1") == {"currentTime": 5.0}
 
 
-def test_sync_chapters_replaces_stored_ones(shelf, make_tone, capsys):
+def test_sync_chapters_replaces_stored_ones(
+    shelf: tuple[Path, FakeAbs, AbsServer], make_tone: MakeTone, capsys: pytest.CaptureFixture[str]
+):
     root, fake, client = shelf
     sky = root / "Ann Lee" / "Sky" / "Sky.m4b"
     river = root / "Bo Day" / "River" / "River.m4b"
@@ -159,14 +167,16 @@ def test_sync_chapters_replaces_stored_ones(shelf, make_tone, capsys):
     assert "'River' chapters already match" in err and "updated to match the file (3)" in err
 
 
-def test_sync_chapters_gives_up_on_a_book_never_scanned(shelf, make_tone, capsys):
+def test_sync_chapters_gives_up_on_a_book_never_scanned(
+    shelf: tuple[Path, FakeAbs, AbsServer], make_tone: MakeTone, capsys: pytest.CaptureFixture[str]
+):
     root, _, client = shelf
     new = chaptered(make_tone, root / "Cy Moor" / "Road" / "Road.m4b", ["A"])
     abs_sync_chapters(client, [new], timeout=0)
     assert "hasn't picked up Road yet" in capsys.readouterr().err
 
 
-def test_forget_archived_drops_only_archived_entries(shelf):
+def test_forget_archived_drops_only_archived_entries(shelf: tuple[Path, FakeAbs, AbsServer]):
     root, fake, client = shelf
     archived = root / "_replaced" / "Ann Lee" / "Sky"
     archived.mkdir(parents=True)
@@ -176,7 +186,13 @@ def test_forget_archived_drops_only_archived_entries(shelf):
     assert sorted(it["relPath"] for it in fake.items.values()) == ["Ann Lee/Sky", "Bo Day/River"]
 
 
-def test_scan_after_a_build(run_main, tmp_path, make_tone, fake_abs, capsys):
+def test_scan_after_a_build(
+    run_main: RunMain,
+    tmp_path: Path,
+    make_tone: MakeTone,
+    fake_abs: StartAbs,
+    capsys: pytest.CaptureFixture[str],
+):
     """One book built into the library: scan, then its chapters set on the server."""
     root = tmp_path / "Audiobooks"
     old = chaptered(make_tone, root / "Ann Lee" / "Sky" / "Sky.m4b", ["Old"])

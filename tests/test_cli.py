@@ -1,9 +1,14 @@
-"""--version, --completion, and the man page."""
+"""The options and the Options they make, --version, --completion, and the man page."""
 
+import argparse
+import dataclasses
 import importlib.util
+import shutil
+import typing
 from pathlib import Path
 
 import pytest
+from conftest import PatchAll, RunMain
 
 from audiobook_to_m4b import options
 from audiobook_to_m4b.constants import STATE_DIR
@@ -11,10 +16,12 @@ from audiobook_to_m4b.constants import STATE_DIR
 ROOT = Path(__file__).parent.parent
 
 
-def test_version_names_each_tool_and_where_it_runs_from(monkeypatch, tmp_path):
+def test_version_names_each_tool_and_where_it_runs_from(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
     whisper = tmp_path / "whisper"
     on_path = {"ffmpeg": "/x/ffmpeg", "ffprobe": "/x/ffprobe"}
-    monkeypatch.setattr(options.shutil, "which", on_path.get)
+    monkeypatch.setattr(shutil, "which", on_path.get)
     monkeypatch.setattr(options, "ffmpeg_release", lambda: "9.1")
     monkeypatch.setattr(options, "whisper_version", lambda exe: "20250625")
     lines = options.version_report().splitlines()
@@ -24,18 +31,20 @@ def test_version_names_each_tool_and_where_it_runs_from(monkeypatch, tmp_path):
         "FFmpeg 9.1 (/x/ffmpeg)",
         "Whisper: not found (needed for --chapter-titles narration)",
     ]
-    monkeypatch.setattr(options.shutil, "which", lambda name: str(whisper))
+    monkeypatch.setattr(shutil, "which", lambda name: str(whisper))
     assert options.version_report(str(whisper)).endswith(f"Whisper 20250625 ({whisper})")
 
 
-def test_version_says_when_ffmpeg_is_missing(monkeypatch):
-    monkeypatch.setattr(options.shutil, "which", lambda name: None)
+def test_version_says_when_ffmpeg_is_missing(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(shutil, "which", lambda name: None)
     report = options.version_report()
     assert "ffmpeg: not found on PATH" in report and "ffprobe: not found on PATH" in report
 
 
 @pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])
-def test_completion_knows_options_and_choices(run_main, capsys, shell):
+def test_completion_knows_options_and_choices(
+    run_main: RunMain, capsys: pytest.CaptureFixture[str], shell: str
+):
     with pytest.raises(SystemExit) as e:
         run_main("--completion", shell)
     assert e.value.code == 0
@@ -52,7 +61,7 @@ def load_manpage_script():
     return mod
 
 
-def test_man_page_is_current(patch_all):
+def test_man_page_is_current(patch_all: PatchAll):
     """man/audiobook-to-m4b.1 is generated from the options (just man)."""
     patch_all("STATE_DIR", STATE_DIR)  # the real default, which the help text names
 
@@ -61,3 +70,31 @@ def test_man_page_is_current(patch_all):
 
     committed = (ROOT / "man" / "audiobook-to-m4b.1").read_text(encoding="utf-8")
     assert body(committed) == body(load_manpage_script().render()), "run `just man`"
+
+
+def literal_values(tp: object) -> set[object]:
+    """The values a Literal type (or a union holding one) allows."""
+    if typing.get_origin(tp) is typing.Literal:
+        return set(typing.get_args(tp))
+    return set[object]().union(*(literal_values(t) for t in typing.get_args(tp)))
+
+
+def test_options_match_the_parser():
+    """Every option has a field and every field an option (bar the internal
+    ones), and a field's Literal allows exactly the option's choices."""
+    skip = {"help", "version", "completion", argparse.SUPPRESS}  # they print and exit
+    actions = {a.dest: a for a in options.build_parser()._actions if a.dest not in skip}
+    fields = {f.name for f in dataclasses.fields(options.Options)}
+    assert fields - set(options.INTERNAL_FIELDS) == set(actions)
+    hints = typing.get_type_hints(options.Options)
+    for dest, action in actions.items():
+        if action.choices is None or dest == "region":  # region: Audible's list, as str
+            continue
+        assert literal_values(hints[dest]) == set(action.choices), dest
+
+
+def test_options_are_frozen():
+    o = options.parse_args([".", "--config", "/nonexistent/config.toml"])
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        o.force = True  # pyright: ignore[reportAttributeAccessIssue]
+    assert dataclasses.replace(o, force=True).force

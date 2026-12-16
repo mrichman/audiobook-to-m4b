@@ -1,6 +1,7 @@
 # <img src="https://raw.githubusercontent.com/mrichman/audiobook-to-m4b/main/assets/logo.svg" alt="audiobook-to-m4b" width="450">
 
 [![CI](https://github.com/mrichman/audiobook-to-m4b/actions/workflows/ci.yml/badge.svg)](https://github.com/mrichman/audiobook-to-m4b/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/badge/docs-mrichman.github.io-blue)](https://mrichman.github.io/audiobook-to-m4b/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/mrichman/audiobook-to-m4b/blob/main/LICENSE)
 [![Python 3.15+](https://img.shields.io/badge/python-3.15%2B-blue.svg)](https://www.python.org/downloads/)
 [![FFmpeg 9.1+](https://img.shields.io/badge/FFmpeg-9.1%2B-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
@@ -485,6 +486,7 @@ recipes (`just` lists them all):
 | `just hooks` | lint and format check before each commit (`git commit --no-verify` skips it) |
 | `just docker-build`, `just docker-test` | build the image, and run the tests in it |
 | `just docker-build-whisper` | build the image with Whisper, as `audiobook-to-m4b:whisper` |
+| `just dist-check` | builds the wheel and sdist, installs the wheel on its own and runs it |
 | `just man` | rewrites `man/audiobook-to-m4b.1` from the options (a test checks it's current) |
 | `just docs`, `just docs-build` | serve the docs site locally, or build it into `site/` |
 | `just workflows` | audits the GitHub workflows with zizmor |
@@ -523,7 +525,8 @@ as you make it. `just release 0.2.0` runs `just check`, turns "Unreleased" into
 "0.2.0" with today's date (refusing if it's empty), sets the version in
 `pyproject.toml` and `uv.lock`, commits and tags `v0.2.0`. Pushing the tag
 (`git push origin main v0.2.0`) runs the release workflow: the tests on Linux
-and macOS, then the package to PyPI, the images (with and without Whisper) to
+and macOS and the package check (`scripts/check-dist.sh`, which CI also runs
+on every push), then the package to PyPI, the images (with and without Whisper) to
 ghcr.io, each with a signed attestation, and a GitHub release whose notes are
 that changelog section, with the wheel, sdist and man page attached.
 

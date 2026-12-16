@@ -1,15 +1,12 @@
 """Books split across folders, and merging them."""
 
-import argparse
 import contextlib
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 lazy import time
 lazy import urllib.error
-lazy import urllib.parse
-lazy import urllib.request
 
 from ..archive import library_archive, move_into
 from ..audiobookshelf import abs_item_for, abs_progress, file_chapters
@@ -27,6 +24,7 @@ lazy from ..library.duplicates import similar_titles, title_key
 if TYPE_CHECKING:
     from ..audiobookshelf import AbsServer
     from ..library.audit import LibBook
+    from ..options import Options
 
 
 # ---- split books -------------------------------------------------------------
@@ -44,9 +42,9 @@ class Split:
     output: Path | None = None
     total: float = 0.0
     offsets: list[float] = field(default_factory=list)  # where each part starts
-    old_items: list[dict | None] = field(default_factory=list)
-    progress: list[dict | None] = field(default_factory=list)
-    bookmarks: list[list[dict]] = field(default_factory=list)
+    old_items: list[dict[str, Any] | None] = field(default_factory=list)
+    progress: list[dict[str, Any] | None] = field(default_factory=list)
+    bookmarks: list[list[dict[str, Any]]] = field(default_factory=list)
 
 
 def holds_audio(d: Path, recursive: bool = False) -> bool:
@@ -58,7 +56,9 @@ def holds_audio(d: Path, recursive: bool = False) -> bool:
 
 def part_facts(b: LibBook) -> dict[str, str | int | None]:
     """What a part's (first probed) file says about its edition."""
-    info = next((b.info[f] for f in b.files if b.info.get(f, {}).get("ok")), {})
+    info: dict[str, Any] = (
+        next((b.info[f] for f in b.files if b.info.get(f, {}).get("ok")), None) or {}
+    )
     return {
         "album": info.get("album") or (b.groups[0].title if b.groups else None),
         "author": info.get("artist"),
@@ -87,7 +87,7 @@ def edition_differences(parts: list[tuple[int, LibBook]]) -> list[str]:
     """How the parts disagree about album, author, narrator, publisher or audio
     format: signs that they are pieces of different editions."""
     facts = [(n, part_facts(b)) for n, b in parts]
-    out = []
+    out: list[str] = []
     for what in facts[0][1]:
         known = [(n, f[what]) for n, f in facts if f[what]]
         odd = next(((n, v) for n, v in known[1:] if not same_fact(what, known[0][1], v)), None)
@@ -210,25 +210,26 @@ def tidy_parts(sp: Split, archive: Path) -> None:
             warn(f"{part} isn't empty after the merge; left in place")
 
 
-def merge_split(sp: Split, root: Path, args: argparse.Namespace) -> Path | None:
+def merge_split(sp: Split, root: Path, args: Options) -> Path | None:
     """Build one .m4b from a split book's parts, archiving the parts (with
     --dry-run, only show the plan)."""
-    a = argparse.Namespace(**vars(args))
-    a.output_dir = None
-    a.output = None
-    a.force = True
-    a.strip_part = True
     top = sp.parent.relative_to(root).parts[0]
-    a.author_fallback = None if is_collection(top) else top
-    if is_collection(top):
-        a.lookup = True
-    layout_metadata(sp.dest, root, a)
+    a = replace(
+        args,
+        output_dir=None,
+        output=None,
+        force=True,
+        strip_part=True,
+        author_fallback=None if is_collection(top) else top,
+        lookup=args.lookup or is_collection(top),
+    )
+    a = layout_metadata(sp.dest, root, a)
     per_part = [find_audio(b.folder, None) for _, b in sp.parts]
     files = [f for fs in per_part for f in fs]
     plan = plan_book(sp.dest, a, files=files, cover_dir=sp.parts[0][1].folder)
     plan.archive_dir = library_archive(root) / sp.parent.relative_to(root)
     plan.source_base = sp.parent
-    a.archive_sources = str(plan.archive_dir)
+    a = replace(a, archive_sources=str(plan.archive_dir))
     starts = {t.path: fs for t, fs in zip(plan.tracks, plan.file_starts)}
     sp.offsets = [
         min((starts[f] for f in fs if f in starts), default=plan.total) for fs in per_part

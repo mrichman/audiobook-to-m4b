@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 lazy import time
 
 from ..archive import remove_empty_dirs
@@ -31,9 +31,9 @@ class Move:
     sidecars: list[Path] = field(default_factory=list)
     mixed: bool = False  # its Audiobookshelf entry held other books too:
     # its progress isn't this book's, so not carried over
-    old_item: dict | None = None
-    progress: dict | None = None
-    bookmarks: list[dict] = field(default_factory=list)
+    old_item: dict[str, Any] | None = None
+    progress: dict[str, Any] | None = None
+    bookmarks: list[dict[str, Any]] = field(default_factory=list)
 
 
 # Folder names for a second edition kept inside the first one's folder.
@@ -78,7 +78,8 @@ def nested_title(b: LibBook, g: Group) -> str:
 def plan_nested(b: LibBook, root: Path, siblings: list[Path]) -> tuple[list[Move], list[str]]:
     """Move a folder's own audio into a folder of its own, below it, so that
     Audiobookshelf stops reading it and the books below as one book."""
-    moves, skipped = [], []
+    moves: list[Move] = []
+    skipped: list[str] = []
     where = b.folder.relative_to(root).as_posix()
     inner = [d.name for d in b.folder.iterdir() if d.is_dir() and holds_audio(d, True)]
     second = any(EDITION_DIR_RE.match(n) for n in inner)

@@ -11,7 +11,7 @@ import json
 import re
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 lazy import time
 lazy from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -33,14 +33,14 @@ def deep_cache_file() -> Path:
     return STATE_DIR.expanduser() / "deep.json"
 
 
-def load_results() -> dict[str, dict]:
+def load_results() -> dict[str, dict[str, Any]]:
     try:
         return json.loads(deep_cache_file().read_text(encoding="utf-8"))
     except OSError, ValueError:
         return {}
 
 
-def save_results(results: dict[str, dict]) -> None:
+def save_results(results: dict[str, dict[str, Any]]) -> None:
     path = deep_cache_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -48,7 +48,7 @@ def save_results(results: dict[str, dict]) -> None:
     tmp.replace(path)
 
 
-def decode_check(path: Path) -> dict:
+def decode_check(path: Path) -> dict[str, Any]:
     """Decode a file's first audio stream to nothing: the error messages, and
     how much audio came out."""
     out = run(
@@ -69,12 +69,12 @@ def decode_check(path: Path) -> dict:
     }
 
 
-def verdict(r: dict) -> str | None:
+def verdict(r: dict[str, Any]) -> str | None:
     """What's wrong with a file, from its decode result; None if nothing."""
     header, decoded = r.get("header") or 0.0, r["decoded"]
     if r["rc"] != 0 and not decoded:
         return f"won't decode ({r['first'] or 'ffmpeg failed'})"
-    bits = []
+    bits: list[str] = []
     if header and decoded < header - max(SHORT_BY, header / 100):
         bits.append(f"stops at {fmt_time(decoded)} of {fmt_time(header)}")
     if r["errors"]:
@@ -116,7 +116,7 @@ def deep_scan(books: list[LibBook]) -> None:
 
     book_of = {f: b for b, f in files}
 
-    def check(item: tuple[Path, tuple[str, int, int]]) -> tuple[str, dict]:
+    def check(item: tuple[Path, tuple[str, int, int]]) -> tuple[str, dict[str, Any]]:
         f, (k, size, mtime) = item
         header = (book_of[f].info.get(f) or audit_probe(f)).get("duration") or 0.0
         return k, {"size": size, "mtime": mtime, "header": header, **decode_check(f)}
@@ -150,7 +150,7 @@ def deep_scan(books: list[LibBook]) -> None:
             save_results(results)  # an interrupted scan picks up where it stopped
 
     for b in books:
-        bad = []
+        bad: list[str] = []
         for f in b.files:
             try:
                 k, size, mtime = key_of(f)

@@ -1,21 +1,23 @@
 """--audit --deep: damage inside files that open, found by decoding them."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
+from conftest import MakeTone, PatchAll, RunMain
 
-from audiobook_to_m4b.library.audit import audit_library
+from audiobook_to_m4b.library.audit import LibBook, audit_library
 
 pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
 
 
-def codes(books, root: Path, rel: str) -> dict[str, str]:
+def codes(books: list[LibBook], root: Path, rel: str) -> dict[str, str]:
     b = next(b for b in books if b.folder == root / rel)
     return dict(b.problems)
 
 
 @pytest.fixture
-def root(tmp_path, make_tone) -> Path:
+def root(tmp_path: Path, make_tone: MakeTone) -> Path:
     root = tmp_path / "Audiobooks"
     for rel in ("Ann Lee/Good", "Bo Day/Cut", "Cy Moor/Glitch"):
         (root / rel).mkdir(parents=True)
@@ -35,14 +37,14 @@ def root(tmp_path, make_tone) -> Path:
     return root
 
 
-def test_plain_audit_misses_damage_inside_files(root):
+def test_plain_audit_misses_damage_inside_files(root: Path):
     books = audit_library(root)
     assert "corrupt" not in codes(books, root, "Bo Day/Cut")
     assert "damaged" not in codes(books, root, "Bo Day/Cut")
     assert "corrupt" not in codes(books, root, "Cy Moor/Glitch")
 
 
-def test_deep_finds_cut_and_damaged_audio(root):
+def test_deep_finds_cut_and_damaged_audio(root: Path):
     books = audit_library(root, deep=True)
     assert "corrupt" not in codes(books, root, "Ann Lee/Good")
     cut = codes(books, root, "Bo Day/Cut")["corrupt"]
@@ -50,11 +52,13 @@ def test_deep_finds_cut_and_damaged_audio(root):
     assert "decode error(s)" in codes(books, root, "Cy Moor/Glitch")["corrupt"]
 
 
-def test_results_are_remembered_until_a_file_changes(root, patch_all, make_tone):
+def test_results_are_remembered_until_a_file_changes(
+    root: Path, patch_all: PatchAll, make_tone: MakeTone
+):
     audit_library(root, deep=True)
-    decoded = []
+    decoded: list[str] = []
 
-    def counting(path):
+    def counting(path: Path) -> dict[str, Any]:
         decoded.append(path.name)
         return {"decoded": 12.0, "errors": 0, "first": "", "rc": 0}
 
@@ -69,13 +73,15 @@ def test_results_are_remembered_until_a_file_changes(root, patch_all, make_tone)
     assert "corrupt" not in codes(books, root, "Bo Day/Cut")
 
 
-def test_deep_in_the_report(run_main, root, capsys):
+def test_deep_in_the_report(run_main: RunMain, root: Path, capsys: pytest.CaptureFixture[str]):
     assert run_main(str(root), "--deep") == 0  # --deep turns on --audit
     out = capsys.readouterr()
     assert "Damaged audio inside files that open (found by --deep); download it again: 2" in out.out
     assert "Decoding 3 file(s) to the end for --deep" in out.err
 
 
-def test_only_limits_the_decoding(run_main, root, capsys):
+def test_only_limits_the_decoding(
+    run_main: RunMain, root: Path, capsys: pytest.CaptureFixture[str]
+):
     assert run_main(str(root), "--deep", "--only", "glitch") == 0
     assert "Decoding 1 file(s) to the end for --deep" in capsys.readouterr().err

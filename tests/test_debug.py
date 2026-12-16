@@ -3,8 +3,10 @@
 import re
 import shlex
 import subprocess
+from pathlib import Path
 
 import pytest
+from conftest import MakeTone, RunMain
 
 from audiobook_to_m4b import output
 
@@ -12,7 +14,7 @@ pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
 
 
 @pytest.fixture
-def book(tmp_path, make_tone):
+def book(tmp_path: Path, make_tone: MakeTone) -> Path:
     d = tmp_path / "Jane Author - Debug Book"
     d.mkdir()
     for i in (1, 2):
@@ -20,7 +22,12 @@ def book(tmp_path, make_tone):
     return d
 
 
-def test_debug_shows_each_command_and_how_it_ended(book, run_main, capsys, monkeypatch):
+def test_debug_shows_each_command_and_how_it_ended(
+    book: Path,
+    run_main: RunMain,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+):
     monkeypatch.setattr(output, "debug", False)  # main() turns it on; undone after the test
     assert run_main(str(book), "--dry-run", "--debug") == 0
     err = capsys.readouterr().err
@@ -37,7 +44,12 @@ def test_debug_shows_each_command_and_how_it_ended(book, run_main, capsys, monke
     assert str(book / "01.mp3") in shlex.split(first)
 
 
-def test_no_trace_without_debug(book, run_main, capsys, monkeypatch):
+def test_no_trace_without_debug(
+    book: Path,
+    run_main: RunMain,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+):
     monkeypatch.setattr(output, "debug", False)
     assert run_main(str(book), "--dry-run") == 0
     assert "+ [" not in capsys.readouterr().err

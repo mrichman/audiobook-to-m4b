@@ -1,7 +1,7 @@
 """Chapter starts: from files, embedded markers, silences or Audible's list."""
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from .constants import MIN_CHAPTER
 from .metadata import has_words
@@ -89,7 +89,8 @@ def embedded_chapters(
             # by its place among all the chapters.
             titles.append(None if re.fullmatch(r"Chapter \d+", name) else name)
     pairs = sorted(zip(starts, titles), key=lambda st: st[0])
-    out_s, out_t = [], []
+    out_s: list[float] = []
+    out_t: list[str | None] = []
     for s, ti in pairs:
         if out_s and s - out_s[-1] < 0.5:
             continue
@@ -99,7 +100,7 @@ def embedded_chapters(
 
 
 def audible_chapter_starts(
-    data: dict,
+    data: dict[str, Any],
     total: float,
     tracks: list[Track],
     durations: list[float],

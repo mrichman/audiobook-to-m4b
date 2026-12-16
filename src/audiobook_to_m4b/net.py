@@ -2,8 +2,6 @@
 
 import json
 from typing import Any
-lazy import urllib.error
-lazy import urllib.parse
 lazy import urllib.request
 
 from .constants import USER_AGENT
@@ -26,5 +24,5 @@ def http_get(
         return resp.read()
 
 
-def http_json(url: str, **kw: Any) -> dict:
+def http_json(url: str, **kw: Any) -> dict[str, Any]:
     return json.loads(http_get(url, **kw))

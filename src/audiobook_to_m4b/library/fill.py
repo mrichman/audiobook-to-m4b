@@ -3,10 +3,9 @@
 import json
 import re
 import subprocess
-from argparse import Namespace
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 lazy import tempfile
 lazy import time
 lazy from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +40,7 @@ from ..util import (
     ffmeta_escape,
     file_size,
     is_collection,
+    json_obj,
     norm,
     pmap,
     run,
@@ -51,6 +51,7 @@ from ..util import (
 if TYPE_CHECKING:
     from ..audiobookshelf import AbsServer
     from ..library.audit import LibBook
+    from ..options import Options
 
 
 @dataclass
@@ -65,9 +66,9 @@ class Fill:
     have_px: int = 0
     narrator: str | None = None
     publisher: str | None = None
-    edition: dict | None = None
+    edition: dict[str, Any] | None = None
     why: str = ""
-    audible: dict | None = None  # Audnexus chapter data
+    audible: dict[str, Any] | None = None  # Audnexus chapter data
     author: bool = False  # wants its author: the tag only names its collection
     collection: str | None = None  # the collection folder it is in
 
@@ -88,7 +89,7 @@ GENERIC_TITLE_RE = re.compile(
 
 def fill_targets(books: list[LibBook], root: Path, what: str) -> list[Fill]:
     """Whole books that lack chapters or a good cover, and can be filled."""
-    out = []
+    out: list[Fill] = []
     for b in books:
         if b.depth < 1 or b.has(
             "damaged", "unreadable", "mixed", "split", "nested", "loose", "root", "video"
@@ -176,7 +177,7 @@ def find_edition(f: Fill, region: str) -> None:
     """The Audible edition of this recording: same title and author, and a
     running time within 2% (or one the tags' narrator or publisher confirm)."""
     minutes = f.seconds / 60
-    seen: dict[str, dict] = {}
+    seen: dict[str, dict[str, Any]] = {}
     for title in f.titles[:4]:
         for author in [*f.authors[:2], ""]:
             for p in cached_search(region, title, author):
@@ -190,7 +191,7 @@ def find_edition(f: Fill, region: str) -> None:
             break
     local_words = {w for a in f.authors for w in norm(a).split() if len(w) > 2}
 
-    def same_book(p: dict) -> bool:
+    def same_book(p: dict[str, Any]) -> bool:
         if (lang := p.get("language")) and lang != REGION_LANGUAGE.get(region, lang):
             return False
         title = p.get("title") or ""
@@ -254,7 +255,7 @@ def rewrite_mp4(
     path: Path,
     chapters: list[tuple[float, float, str]] | None,
     cover: bytes | None,
-    tags: dict[str, list] | None = None,
+    tags: dict[str, list[Any]] | None = None,
 ) -> None:
     """New chapters, cover and/or tags (MP4 atom: values) for an .m4b, without
     touching its audio: copied to a new file, checked to hold the very same
@@ -304,7 +305,7 @@ def rewrite_mp4(
                 dst.add_tags()
             assert dst.tags is not None
             dst.tags.clear()
-            for k, v in (src.tags or {}).items():
+            for k, v in (src.tags or {}).items():  # pyright: ignore[reportUnknownVariableType]  # mutagen: untyped
                 if not (k == "covr" and cover):
                     dst.tags[k] = v
             if cover:
@@ -312,7 +313,7 @@ def rewrite_mp4(
                 dst.tags["covr"] = [MP4Cover(cover, imageformat=fmt)]
             for k, v in (tags or {}).items():
                 dst.tags[k] = v
-            dst.save()
+            dst.save()  # pyright: ignore[reportUnknownMemberType]  # mutagen: untyped
 
             def audio_md5(p: Path) -> str:
                 r = run(
@@ -351,7 +352,7 @@ def rewrite_mp4(
                     ).stdout
                     or "{}"
                 )
-                got = [(c.get("tags") or {}).get("title", "") for c in info.get("chapters", [])]
+                got = [json_obj(c, "tags").get("title", "") for c in info.get("chapters", [])]
                 if got != [c[2] for c in chapters]:
                     raise BookError(
                         "the rewritten file's chapters didn't come out as planned; left alone"
@@ -362,7 +363,7 @@ def rewrite_mp4(
             raise
 
 
-def apply_fill(f: Fill, root: Path, args: Namespace) -> Path | None:
+def apply_fill(f: Fill, root: Path, args: Options) -> Path | None:
     """Fill one book; returns the file changed."""
     try:
         return _apply_fill(f, root, args)
@@ -392,7 +393,7 @@ def image_px(data: bytes) -> int:
     return max((int(x) for x in re.findall(r"\d+", out)), default=0)
 
 
-def _apply_fill(f: Fill, root: Path, args: Namespace) -> Path | None:
+def _apply_fill(f: Fill, root: Path, args: Options) -> Path | None:
     assert f.edition is not None  # only books with an edition are filled
     chapters = None
     if f.chapters and f.audible:
@@ -548,10 +549,11 @@ def edition_elsewhere(f: Fill, titles: dict[str, set[Path]]) -> Path | None:
 
 
 def run_fill(
-    books: list[LibBook], root: Path, args: Namespace, library: list[LibBook] | None = None
+    books: list[LibBook], root: Path, args: Options, library: list[LibBook] | None = None
 ) -> tuple[list[Fill], list[str]]:
     """Fill the books that want it; library is every book (not only those
     --only picked), for edition_elsewhere."""
+    assert args.fill  # run only with --fill
     fills = fill_targets(books, root, args.fill)
     if args.limit:
         fills = fills[: args.limit]

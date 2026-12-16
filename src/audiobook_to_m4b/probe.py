@@ -2,10 +2,11 @@
 
 import re
 from pathlib import Path
+from typing import Any
 
 from .discovery import is_video, picture_stream
 from .media import probe_file
-from .util import first, tags_of
+from .util import first, json_obj, tags_of
 
 DAMAGED_RE = re.compile(
     r"(?i)moov atom not found|invalid data found|truncat|"
@@ -13,16 +14,16 @@ DAMAGED_RE = re.compile(
 )
 
 
-def audit_probe(path: Path) -> dict:
+def audit_probe(path: Path) -> dict[str, Any]:
     pr = probe_file(path, errors_only=True)
     info = pr.info
     streams = info.get("streams", [])
-    audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
+    audio: dict[str, Any] = next((s for s in streams if s.get("codec_type") == "audio"), None) or {}
     pic = picture_stream(streams)
     tags = tags_of(info)
     return {
         "codec": audio.get("codec_name"),
-        "duration": float((info.get("format") or {}).get("duration") or 0),
+        "duration": float(json_obj(info, "format").get("duration") or 0),
         "chapters": len(info.get("chapters", [])),
         "title": first(tags, "title"),
         "album": first(tags, "album"),

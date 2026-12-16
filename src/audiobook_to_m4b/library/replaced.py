@@ -11,9 +11,9 @@ file system's change time gives it.
 import json
 import shutil
 import sys
-from argparse import Namespace
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 lazy import time
 
 from ..archive import MOVES_LOG, library_archive, log_entry, move_into
@@ -24,6 +24,9 @@ from ..library.housekeeping import CLEAN_DIR
 from ..output import ExitCode, result, say, warn
 from ..util import BookError, fmt_bytes
 
+if TYPE_CHECKING:
+    from ..options import Options
+
 
 @dataclass
 class Archived:
@@ -33,12 +36,12 @@ class Archived:
     logged: bool  # from .moves.jsonl, not guessed from its path
 
 
-def read_log(arc: Path) -> list[dict]:
+def read_log(arc: Path) -> list[dict[str, Any]]:
     try:
         lines = (arc / MOVES_LOG).read_text(encoding="utf-8").splitlines()
     except OSError:
         return []
-    out = []
+    out: list[dict[str, Any]] = []
     for ln in lines:
         try:
             out.append(json.loads(ln))
@@ -47,9 +50,9 @@ def read_log(arc: Path) -> list[dict]:
     return out
 
 
-def live_moves(arc: Path) -> dict[str, dict]:
+def live_moves(arc: Path) -> dict[str, dict[str, Any]]:
     """The log's moves not undone since, by their path in _replaced/."""
-    moves: dict[str, dict] = {}
+    moves: dict[str, dict[str, Any]] = {}
     for e in read_log(arc):
         if "restored" in e:
             moves.pop(e["restored"], None)
@@ -103,7 +106,7 @@ def prune_empty(d: Path, stop: Path) -> None:
         d = d.parent
 
 
-def run_restore(root: Path, target: str, args: Namespace) -> int:
+def run_restore(root: Path, target: str, args: Options) -> int:
     """Put back what came from target (a path in the library, or in _replaced/)."""
     arc = library_archive(root)
     t = Path(target).expanduser()
@@ -136,7 +139,8 @@ def run_restore(root: Path, target: str, args: Namespace) -> int:
         return p.relative_to(root).as_posix()
 
     say(f"Restore: {len(latest)} item(s) from {LIBRARY_ARCHIVE}/")
-    done, skipped = 0, []
+    done = 0
+    skipped: list[str] = []
     for a in sorted(latest.values(), key=lambda a: a.src):
         there = a.src.exists()
         if there and not args.force:
@@ -170,7 +174,7 @@ def run_restore(root: Path, target: str, args: Namespace) -> int:
     return ExitCode.FAILED if skipped else ExitCode.OK
 
 
-def run_purge(root: Path, days: float, args: Namespace) -> int:
+def run_purge(root: Path, days: float, args: Options) -> int:
     """Delete what was archived more than days ago (asking unless --yes)."""
     arc = library_archive(root)
     cutoff = time.time() - days * 86400
@@ -197,7 +201,7 @@ def run_purge(root: Path, days: float, args: Namespace) -> int:
             ans = ""
         if ans.strip().lower() not in ("y", "yes"):
             return ExitCode.OK
-    failed = []
+    failed: list[str] = []
     for a in old:
         try:
             if a.dst.is_dir():

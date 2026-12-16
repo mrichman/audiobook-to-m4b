@@ -6,10 +6,9 @@ import re
 import shutil
 import subprocess
 import threading
-from argparse import Namespace
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 lazy import platform
 lazy import shlex
 lazy import tempfile
@@ -31,6 +30,9 @@ from .util import BookError, Traced, fmt_span, fmt_time, safe_name
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from concurrent.futures import Future
+
+    from .options import Options
 
 
 @dataclass
@@ -44,7 +46,7 @@ class Job:
     work: Callable[[], Path | None]  # builds it; None: nothing to do after all
 
 
-def space_needed(seconds: float, rate: int, channels: int, args: Namespace) -> int:
+def space_needed(seconds: float, rate: int, channels: int, args: Options) -> int:
     """Rough bytes for the output plus the decoded temp files."""
     pcm = seconds * (rate or 44100) * (channels or 2) * 2
     if args.audio == "aac":
@@ -65,14 +67,14 @@ def failures_file() -> Path:
     return STATE_DIR.expanduser() / "failed.json"
 
 
-def load_failures() -> dict[str, dict]:
+def load_failures() -> dict[str, dict[str, Any]]:
     try:
         return json.loads(failures_file().read_text(encoding="utf-8"))
     except OSError, ValueError:
         return {}
 
 
-def save_failures(data: dict[str, dict]) -> None:
+def save_failures(data: dict[str, dict[str, Any]]) -> None:
     path = failures_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -96,9 +98,9 @@ class LibraryFailures:
     failed book's error, when and where it ran, and a copy of its log."""
 
     def __init__(self, library: Path | None) -> None:
-        self.dir = library_archive(library) / FAILED_DIR if library else None
-        self.library = library
-        self.data: dict[str, dict] = {}
+        self.dir: Path | None = library_archive(library) / FAILED_DIR if library else None
+        self.library: Path | None = library
+        self.data: dict[str, dict[str, Any]] = {}
         if self.dir:
             with contextlib.suppress(OSError, ValueError):
                 self.data = json.loads((self.dir / "failed.json").read_text(encoding="utf-8"))
@@ -155,7 +157,7 @@ def print_failures(failed: list[tuple[str, str]]) -> None:
 
 
 def run_jobs(
-    jobs: list[Job], args: Namespace, library: Path | None = None
+    jobs: list[Job], args: Options, library: Path | None = None
 ) -> tuple[list[Path], list[tuple[str, str]]]:
     """Build each job, args.jobs at a time; returns (written, [(name, error)]).
     Failures are also recorded in library/_replaced/_failed/ with their logs."""
@@ -290,7 +292,7 @@ def run_jobs(
 
     pending = deque(enumerate(jobs, 1))
     pending_jobs = [j for _, j in pending]
-    running: dict = {}  # future -> (job, (index, started))
+    running: dict[Future[Path | None], tuple[Job, tuple[int, float]]] = {}  # job, (index, started)
     if n == 1:
         while pending:
             i, j = pending.popleft()
@@ -360,15 +362,15 @@ def run_jobs(
 
 
 def notify(
-    args: Namespace, what: str, written: list[Path], failed: list[tuple[str, str]], started: float
+    args: Options, what: str, written: list[Path], failed: list[tuple[str, str]], started: float
 ) -> None:
     """Tell --notify how a run went: POST to a URL (ntfy-style), or run a command
     with the title and message as its last two arguments. --notify-on says
     when: change (a book written or failed), failure, or always."""
-    target = getattr(args, "notify", None)
+    target = args.notify
     if not target or args.dry_run:
         return
-    on = getattr(args, "notify_on", "change")
+    on = args.notify_on
     if (on == "failure" and not failed) or (on != "always" and not (written or failed)):
         return
     title, message = run_summary(what, written, failed, started)

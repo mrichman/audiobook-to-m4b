@@ -26,6 +26,10 @@ just hooks       # lint and format check before each commit
 - New behavior has a test. Tests that run FFmpeg are marked
   `@pytest.mark.ffmpeg` (the suite fails one that isn't); logic that only
   reads what ffprobe says can use the `fake_media` fixture and stay fast.
+- Code and tests are type-checked (basedpyright's recommended mode), so
+  annotate everything; a test's fixture parameters take the types in
+  `tests/conftest.py` (`run_main: RunMain`, `fake_media: FakeMedia`, ...), and
+  a test builds its options with `make_options(...)`.
 - A change users would notice has a line under "Unreleased" in
   [CHANGELOG.md](CHANGELOG.md).
 - A new or changed option: run `just man` to update the man page.

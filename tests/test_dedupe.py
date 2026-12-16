@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import RunMain, StartAbs, make_options
 
 from audiobook_to_m4b.library.audit import audit_library
 from audiobook_to_m4b.library.duplicates import (
@@ -49,7 +50,7 @@ def with_chapters(src: Path, out: Path, cover: Path) -> Path:
 
 
 @pytest.fixture(scope="session")
-def originals(tmp_path_factory) -> Path:
+def originals(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The library's files, made once and copied into each test's library."""
     from conftest import cover
 
@@ -66,7 +67,7 @@ def originals(tmp_path_factory) -> Path:
 
 
 @pytest.fixture
-def root(tmp_path, originals) -> Path:
+def root(tmp_path: Path, originals: Path) -> Path:
     """Two copies of Echo, the very same recording: one .m4b with chapters
     and a cover, one folder of MP3s. Two editions of River, of different
     lengths."""
@@ -88,7 +89,7 @@ def groups_of(root: Path):
     return {tuple(c.label for c in g): g for g in groups}
 
 
-def test_same_recording_and_other_editions(root):
+def test_same_recording_and_other_editions(root: Path):
     groups = groups_of(root)
     assert set(groups) == {
         ("Ann Lee/River", "Ann Lee/River (Dramatized)"),
@@ -98,13 +99,13 @@ def test_same_recording_and_other_editions(root):
     assert not same_recordings(groups["Ann Lee/River", "Ann Lee/River (Dramatized)"])
 
 
-def test_keeps_the_copy_with_chapters_and_cover(root):
+def test_keeps_the_copy_with_chapters_and_cover(root: Path):
     [d] = plan_dedupe(list(groups_of(root).values()))
     assert d.keep.label == "Di Fox/Echo"
     assert [c.label for c in d.drop] == ["Di Fox/Echo (Unabridged)"]
 
 
-def test_audit_lists_them(run_main, root, capsys):
+def test_audit_lists_them(run_main: RunMain, root: Path, capsys: pytest.CaptureFixture[str]):
     assert run_main(str(root), "--audit") == 0
     out = capsys.readouterr().out
     assert "Possible duplicates (same title, or same length and a similar title): 2, 1 with" in out
@@ -112,7 +113,9 @@ def test_audit_lists_them(run_main, root, capsys):
     assert "- Ann Lee/River (Dramatized)  (0:12:00" in out
 
 
-def test_without_a_terminal_nothing_moves_unless_yes(run_main, root, capsys):
+def test_without_a_terminal_nothing_moves_unless_yes(
+    run_main: RunMain, root: Path, capsys: pytest.CaptureFixture[str]
+):
     before = sorted(p.relative_to(root) for p in root.rglob("*"))
     assert run_main(str(root), "--dedupe") == 0
     assert "skipped: not asked (no terminal)" in capsys.readouterr().err
@@ -120,7 +123,7 @@ def test_without_a_terminal_nothing_moves_unless_yes(run_main, root, capsys):
     assert sorted(p.relative_to(root) for p in root.rglob("*")) == before
 
 
-def test_moves_the_other_copy_away(run_main, root):
+def test_moves_the_other_copy_away(run_main: RunMain, root: Path):
     assert run_main(str(root), "--dedupe", "--yes") == 0
     dupes = root / "_replaced" / "_duplicates"
     assert sorted(p.name for p in (dupes / "Di Fox" / "Echo (Unabridged)").iterdir()) == [
@@ -134,18 +137,20 @@ def test_moves_the_other_copy_away(run_main, root):
     assert (root / "Ann Lee" / "River (Dramatized)" / "River.m4b").exists()
 
 
-def test_a_number_keeps_that_copy(root, monkeypatch, capsys):
+def test_a_number_keeps_that_copy(
+    root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
     [d] = plan_dedupe(list(groups_of(root).values()))
     monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
     monkeypatch.setattr("sys.stderr.isatty", lambda: True, raising=False)
     monkeypatch.setattr("builtins.input", lambda prompt: "2")
-    args = type("A", (), {"yes": False, "dry_run": False})()
+    args = make_options(yes=False, dry_run=False)
     assert confirm_dedupe(d, 1, 1, args)
     assert d.keep.label == "Di Fox/Echo (Unabridged)"
     assert [c.label for c in d.drop] == ["Di Fox/Echo"]
 
 
-def test_progress_moves_to_the_kept_copy(run_main, root, fake_abs):
+def test_progress_moves_to_the_kept_copy(run_main: RunMain, root: Path, fake_abs: StartAbs):
     fake = fake_abs(root)
     fake.scan()
     gone = fake.item_at("Di Fox/Echo (Unabridged)")["id"]
@@ -161,7 +166,7 @@ def test_progress_moves_to_the_kept_copy(run_main, root, fake_abs):
     assert not any(it["relPath"].startswith("_replaced/") for it in fake.items.values())
 
 
-def test_the_kept_copys_own_progress_wins(run_main, root, fake_abs):
+def test_the_kept_copys_own_progress_wins(run_main: RunMain, root: Path, fake_abs: StartAbs):
     fake = fake_abs(root)
     fake.scan()
     gone = fake.item_at("Di Fox/Echo (Unabridged)")["id"]

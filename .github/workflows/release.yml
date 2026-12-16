@@ -42,6 +42,8 @@ jobs:
       - name: Check that CHANGELOG.md has notes for it
         run: python3 scripts/changelog.py notes "${GITHUB_REF_NAME#v}" > /dev/null
       - run: uv build
+      - name: Check the wheel and sdist as users will get them
+        run: scripts/check-dist.sh
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
           subject-path: dist/*

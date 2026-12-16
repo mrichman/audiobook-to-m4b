@@ -5,7 +5,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 lazy import time
 lazy import unicodedata
 
@@ -60,7 +60,9 @@ class LibBook:
     seconds: float = 0.0  # rough length of the audio
     rate: int = 0
     channels: int = 0
-    info: dict = field(default_factory=dict)  # probe results of the files probed
+    info: dict[Path, dict[str, Any]] = field(
+        default_factory=dict
+    )  # probe results of the files probed
     leftovers: list[Path] = field(default_factory=list)  # sources of the .m4b beside them
     cover_px: int = 0  # longer side of its best cover (embedded or folder)
 
@@ -138,7 +140,7 @@ def library_folders(root: Path) -> tuple[dict[Path, list[Path]], dict[Path, list
     return units, images
 
 
-def classify(b: LibBook, info: dict[Path, dict], cover_px: int | None) -> None:
+def classify(b: LibBook, info: dict[Path, dict[str, Any]], cover_px: int | None) -> None:
     b.info = {f: info[f] for f in b.files if f in info}
     damaged = [f for f in b.files if info.get(f, {}).get("damaged")]
     bad = [f for f in b.files if f in info and not info[f].get("ok") and f not in damaged]
@@ -364,7 +366,7 @@ def check_metadata(b: LibBook, root: Path) -> None:
     rel = b.folder.relative_to(root).parts
     author = rel[0]
     title = (i.get("title") or i.get("album")) if whole else i.get("album")
-    artists = i.get("artists") or []
+    artists: list[str] = i.get("artists") or []
 
     missing = [
         what
@@ -506,13 +508,13 @@ def audit_json(
     splits: Sequence[Split] = (),
     dupes: Sequence[list[Copy]] = (),
     hk: Housekeeping | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """The audit as data (--json), for tracking a library over time."""
 
     def rel(p: Path) -> str:
         return p.relative_to(root).as_posix() or "."
 
-    def book(b: LibBook) -> dict:
+    def book(b: LibBook) -> dict[str, Any]:
         codecs = sorted({i["codec"] for i in b.info.values() if i.get("codec")})
         return {
             "folder": rel(b.folder),

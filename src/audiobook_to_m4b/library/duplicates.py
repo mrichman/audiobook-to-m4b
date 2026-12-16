@@ -2,16 +2,13 @@
 
 import re
 import sys
-from argparse import Namespace
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 lazy import difflib
 lazy import itertools
 lazy import time
 lazy import urllib.error
-lazy import urllib.parse
-lazy import urllib.request
 
 from ..archive import archive_move, library_archive, move_into, prepare_archive
 from ..audiobookshelf import abs_item_for, abs_progress
@@ -26,6 +23,7 @@ from ..util import file_size, fmt_time, norm, pmap
 if TYPE_CHECKING:
     from ..audiobookshelf import AbsServer
     from ..library.audit import LibBook
+    from ..options import Options
 
 
 # ---- duplicates --------------------------------------------------------------
@@ -92,7 +90,7 @@ def copies_in(b: LibBook, root: Path) -> list[Copy]:
         album = next((g.title for g in b.groups if mp4[0] in g.files), None)
         return [copy(rel, [album, b.folder.name], mp4[:1])]
     if b.has("several-books"):
-        out = []
+        out: list[Copy] = []
         for g in b.groups:
             if len(g.files) > 1 and all(f.suffix.lower() in MP4_EXTS for f in g.files):
                 # Whole books sharing an album tag (Dune Saga's .m4b files).
@@ -220,7 +218,7 @@ def same_recordings(group: list[Copy]) -> list[tuple[Copy, Copy]]:
 
 def describe_copy(c: Copy) -> str:
     infos = [c.book.info.get(f, {}) for f in c.files]
-    i0 = next((i for i in infos if i), {})
+    i0: dict[str, Any] = next((i for i in infos if i), None) or {}
     size = sum(map(file_size, c.files))
     bits = [
         ("" if c.exact else "~") + fmt_time(c.seconds),
@@ -258,7 +256,7 @@ def copy_is_whole(c: Copy) -> bool:
     return set(c.files) == {f for f in b.files if not b.info.get(f, {}).get("video")}
 
 
-def copy_score(c: Copy) -> tuple:
+def copy_score(c: Copy) -> tuple[bool, bool, int, bool, bool, int, int, float]:
     """Higher is better: filed as a book of its own, then chapters, cover,
     one file over many, a codec Apple devices play, then bitrate."""
     b = c.book
@@ -299,14 +297,14 @@ def twin_sets(group: list[Copy]) -> list[list[Copy]]:
 class Dedupe:
     keep: Copy
     drop: list[Copy]
-    keep_item: dict | None = None
-    progress: dict | None = None  # the furthest of the dropped copies'
-    bookmarks: list[dict] = field(default_factory=list)
+    keep_item: dict[str, Any] | None = None
+    progress: dict[str, Any] | None = None  # the furthest of the dropped copies'
+    bookmarks: list[dict[str, Any]] = field(default_factory=list)
     dropped_items: list[str] = field(default_factory=list)
 
 
 def plan_dedupe(groups: list[list[Copy]]) -> list[Dedupe]:
-    out = []
+    out: list[Dedupe] = []
     for g in groups:
         for twins in twin_sets(g):
             ranked = sorted(twins, key=copy_score, reverse=True)
@@ -314,7 +312,7 @@ def plan_dedupe(groups: list[list[Copy]]) -> list[Dedupe]:
     return out
 
 
-def confirm_dedupe(d: Dedupe, n: int, total: int, args: Namespace) -> bool:
+def confirm_dedupe(d: Dedupe, n: int, total: int, args: Options) -> bool:
     """Show the plan for one set; ask unless --yes. A number keeps that copy."""
     copies = [d.keep, *d.drop]
     say(f"\n[{n}/{total}] the very same recording:", always=True)
@@ -466,7 +464,7 @@ def run_dedupe(
     groups: list[list[Copy]],
     books: list[LibBook],
     root: Path,
-    args: Namespace,
+    args: Options,
     srv: AbsServer | None,
 ) -> list[Dedupe]:
     plans = [
@@ -478,7 +476,7 @@ def run_dedupe(
         f"\nDedupe: {len(plans)} set(s) of copies of the very same recording; the best "
         "copy stays (a folder of its own, then chapters, cover, one file, bitrate)"
     )
-    done = []
+    done: list[Dedupe] = []
     for n, d in enumerate(plans, 1):
         if not confirm_dedupe(d, n, len(plans), args) or args.dry_run:
             continue

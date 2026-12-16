@@ -1,9 +1,8 @@
 """Tags: reading them from the sources, cleaning titles, writing MP4 atoms."""
 
 import re
-from argparse import Namespace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 lazy from mutagen.mp4 import MP4, MP4FreeForm
 
@@ -13,6 +12,7 @@ from .util import common_prefix, first, norm
 
 if TYPE_CHECKING:
     from .discovery import Track
+    from .options import Options
 
 
 NARRATOR_RE = re.compile(r"\b(?:narrated|read)\s+by[:\s]+([^.\n;]+)", re.IGNORECASE)
@@ -90,7 +90,8 @@ def author_sort(author: str) -> str:
 def read_mp4_extras(path: Path) -> dict[str, str]:
     """Narrator, publisher, series and IDs stored as MP4 atoms."""
     try:
-        tags = MP4(str(path)).tags or {}
+        # mutagen's MP4Tags is an untyped dict of atom name -> list of values
+        tags = cast("dict[str, list[object]]", MP4(str(path)).tags or {})
     except Exception:
         return {}
 
@@ -115,7 +116,7 @@ def read_mp4_extras(path: Path) -> dict[str, str]:
 
 
 def build_metadata(
-    tracks: list[Track], d: Path, args: Namespace
+    tracks: list[Track], d: Path, args: Options
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Return (tags ffmpeg writes, extra atoms written afterwards with mutagen)."""
     t = tracks[0].tags
@@ -128,7 +129,7 @@ def build_metadata(
         dir_author, dir_title = m.group(1).strip(), m.group(2).strip()
 
     title = args.title or first(t, "album") or dir_title or d.name
-    if getattr(args, "strip_part", False):  # merging the parts of a split book
+    if args.strip_part:  # merging the parts of a split book
         m = PART_RE.match(title)
         title = (m and m["base"].strip(" _.,-")) or title
     if args.clean_title:
@@ -137,7 +138,7 @@ def build_metadata(
         args.author
         or first(t, "album_artist", "albumartist", "artist")
         or dir_author
-        or getattr(args, "author_fallback", None)
+        or args.author_fallback
         or "Unknown Author"
     )
     title_series = title_part = None
@@ -253,7 +254,7 @@ def file_chapter_titles(tracks: list[Track], mode: str) -> list[str]:
     if tags_usable:
         # "The Stormlight Archive [01] The Way Of Kings [01-01]", ... -> "01-01",
         # but "Chapter 1: Dawn", ... keeps its "Chapter".
-        tags = strip_shared(tag_titles, min_words=2)  # type: ignore[arg-type]
+        tags = strip_shared([t or "" for t in tag_titles], min_words=2)  # all set: tags_usable
         # "02 - Chapter 1", "03 - Chapter 2": the track number adds nothing.
         if all(re.match(r"\d{1,3}\s*[-._]\s*\S", x) for x in tags):
             tags = [re.sub(r"^\d{1,3}\s*[-._]\s*", "", x) for x in tags]
@@ -331,4 +332,4 @@ def write_extra_atoms(path: Path, extra: dict[str, str]) -> None:
         free("ASIN", extra["asin"])
     if extra.get("isbn"):
         free("ISBN", extra["isbn"])
-    mp4.save()
+    mp4.save()  # pyright: ignore[reportUnknownMemberType]  # mutagen: untyped

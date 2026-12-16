@@ -2,15 +2,17 @@
 
 import shlex
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from conftest import MakeTone, RunMain
 
 pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
 
 
 @pytest.fixture
-def downloads(tmp_path, make_tone) -> Path:
+def downloads(tmp_path: Path, make_tone: MakeTone) -> Path:
     lib = tmp_path / "downloads"
     for name in ("A - One", "B - Two"):
         (lib / name).mkdir(parents=True)
@@ -19,7 +21,7 @@ def downloads(tmp_path, make_tone) -> Path:
 
 
 @pytest.fixture
-def notified(tmp_path):
+def notified(tmp_path: Path) -> tuple[str, Callable[[], list[str]]]:
     """A --notify command that writes each notification's title to a file;
     returns (the command, a function reading the titles sent so far)."""
     sent = tmp_path / "sent.txt"
@@ -28,7 +30,9 @@ def notified(tmp_path):
     return cmd, lambda: sent.read_text().splitlines() if sent.exists() else []
 
 
-def test_quiet_batch_shows_only_what_was_done(run_main, downloads, capsys):
+def test_quiet_batch_shows_only_what_was_done(
+    run_main: RunMain, downloads: Path, capsys: pytest.CaptureFixture[str]
+):
     assert run_main(str(downloads), "--batch", "--quiet") == 0
     out = capsys.readouterr()
     assert (downloads / "A - One" / "One.m4b").exists()
@@ -39,7 +43,9 @@ def test_quiet_batch_shows_only_what_was_done(run_main, downloads, capsys):
     assert "Batch: 2 written, 0 failed, 0 skipped" in out.err
 
 
-def test_quiet_batch_with_nothing_to_do_prints_nothing(run_main, downloads, capsys):
+def test_quiet_batch_with_nothing_to_do_prints_nothing(
+    run_main: RunMain, downloads: Path, capsys: pytest.CaptureFixture[str]
+):
     assert run_main(str(downloads), "--batch") == 0
     capsys.readouterr()
     assert run_main(str(downloads), "--batch", "-q") == 0
@@ -50,7 +56,9 @@ def test_quiet_batch_with_nothing_to_do_prints_nothing(run_main, downloads, caps
     assert capsys.readouterr().err.count("up to date") == 2
 
 
-def test_quiet_still_shows_failures(run_main, downloads, capsys):
+def test_quiet_still_shows_failures(
+    run_main: RunMain, downloads: Path, capsys: pytest.CaptureFixture[str]
+):
     bad = downloads / "C - Bad"
     bad.mkdir()
     (bad / "1.mp3").write_bytes(b"not audio at all" * 100)
@@ -60,7 +68,9 @@ def test_quiet_still_shows_failures(run_main, downloads, capsys):
     assert "failed: C - Bad:" in err
 
 
-def test_notify_on_change_skips_runs_with_nothing_new(run_main, downloads, notified):
+def test_notify_on_change_skips_runs_with_nothing_new(
+    run_main: RunMain, downloads: Path, notified: tuple[str, Callable[[], list[str]]]
+):
     cmd, sent = notified
     assert run_main(str(downloads), "--batch", "-q", "--notify", cmd) == 0
     assert sent() == ["audiobook-to-m4b: batch finished"]
@@ -70,7 +80,9 @@ def test_notify_on_change_skips_runs_with_nothing_new(run_main, downloads, notif
     assert len(sent()) == 2
 
 
-def test_notify_on_failure(run_main, downloads, notified):
+def test_notify_on_failure(
+    run_main: RunMain, downloads: Path, notified: tuple[str, Callable[[], list[str]]]
+):
     cmd, sent = notified
     args = ["--batch", "-q", "--notify", cmd, "--notify-on", "failure"]
     assert run_main(str(downloads), *args) == 0

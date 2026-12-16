@@ -4,15 +4,15 @@ import contextlib
 import json
 import shutil
 import threading
-from argparse import Namespace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 lazy import time
 
 from .constants import DISC_RE, LIBRARY_ARCHIVE
 from .output import warn
 
 if TYPE_CHECKING:
+    from .options import Options
     from .plan import BookPlan
 
 
@@ -41,7 +41,7 @@ def archive_root_of(p: Path) -> Path | None:
     return next((d for d in (p, *p.parents) if d.name == LIBRARY_ARCHIVE), None)
 
 
-def log_entry(arc: Path, entry: dict) -> None:
+def log_entry(arc: Path, entry: dict[str, Any]) -> None:
     with _log_lock, (arc / MOVES_LOG).open("a", encoding="utf-8") as fh:
         fh.write(json.dumps({"t": round(time.time()), **entry}, ensure_ascii=False) + "\n")
 
@@ -87,8 +87,12 @@ def remove_empty_dirs(d: Path) -> None:
                 x.rmdir()
 
 
-def archive_sources(plan: BookPlan, args: Namespace) -> Path:
-    dest = plan.archive_dir or Path(args.archive_sources).expanduser() / plan.directory.name
+def archive_sources(plan: BookPlan, args: Options) -> Path:
+    if plan.archive_dir:
+        dest = plan.archive_dir
+    else:
+        assert args.archive_sources  # called only with --archive-sources
+        dest = Path(args.archive_sources).expanduser() / plan.directory.name
     move_into([t.path for t in plan.tracks], dest, plan.source_base or plan.directory)
     remove_empty_dirs(plan.directory)
     return dest

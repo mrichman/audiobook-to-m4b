@@ -1,9 +1,7 @@
 """Chapter titles from the book's text on Project Gutenberg."""
 
 import re
-lazy import urllib.error
 lazy import urllib.parse
-lazy import urllib.request
 lazy from xml.etree import ElementTree
 
 from .metadata import clean_title
@@ -54,7 +52,8 @@ def parse_text_chapters(text: str) -> tuple[list[str], list[int]]:
     first_num = heads[0].group(1).lower()
     last_run = max(i for i, h in enumerate(heads) if h.group(1).lower() == first_num)
     heads = heads[last_run:]
-    titles, words = [], []
+    titles: list[str] = []
+    words: list[int] = []
     for i, h in enumerate(heads):
         end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
         body = text[h.end() : end]

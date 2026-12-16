@@ -4,7 +4,6 @@ import re
 import subprocess
 import sys
 import threading
-from argparse import Namespace
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -13,12 +12,13 @@ lazy from collections import deque
 from . import output
 from .constants import APPLE_PLAYABLE, COPY_MUXER
 from .output import note, warn
-from .util import Traced, die, run
+from .util import BookError, Traced, die, run
 
 if TYPE_CHECKING:
     import io
 
     from .discovery import Track
+    from .options import Options
 
 
 # ffmpeg messages that are expected and harmless here. "Estimating duration"
@@ -31,7 +31,7 @@ DECODE_ERRORS = (b"Header missing", b"Error submitting packet to decoder")
 
 
 def run_ffmpeg(
-    cmd: list[str], echo: bool = True, procs: set | None = None
+    cmd: list[str], echo: bool = True, procs: set[subprocess.Popen[bytes]] | None = None
 ) -> tuple[int, int, list[str]]:
     """Run ffmpeg, passing its stderr through live minus known noise (or,
     with echo=False, only keeping its last messages).
@@ -47,7 +47,9 @@ def run_ffmpeg(
         return result
 
 
-def _run_piped(proc: subprocess.Popen, echo: bool, procs: set | None) -> tuple[int, int, list[str]]:
+def _run_piped(
+    proc: subprocess.Popen[bytes], echo: bool, procs: set[subprocess.Popen[bytes]] | None
+) -> tuple[int, int, list[str]]:
     assert proc.stderr is not None
     with LIVE_LOCK:
         LIVE.add(proc)
@@ -88,7 +90,7 @@ def ffmpeg_failure(rc: int, last: list[str]) -> str:
 
 
 # Encodes running now, so an interruption can stop all of them.
-LIVE: set = set()
+LIVE: set[subprocess.Popen[bytes]] = set()
 LIVE_LOCK = threading.Lock()
 
 
@@ -98,7 +100,7 @@ def stop_encodes() -> None:
             proc.terminate()
 
 
-def _pipe_ffmpeg(proc: subprocess.Popen, echo: bool = True) -> tuple[int, int, list[str]]:
+def _pipe_ffmpeg(proc: subprocess.Popen[bytes], echo: bool = True) -> tuple[int, int, list[str]]:
     out = sys.stderr.buffer
     # Popen(stderr=PIPE) gives a buffered reader; its type says only IO.
     err = cast("io.BufferedReader", proc.stderr)
@@ -250,8 +252,7 @@ def pick_aac_encoder(requested: str | None) -> str:
     for enc in ("libfdk_aac", "aac_at", "aac"):
         if enc in available:
             return enc
-    die("no AAC encoder found in ffmpeg")
-    return ""
+    raise BookError("no AAC encoder found in ffmpeg")
 
 
 def copy_blocker(tracks: list[Track]) -> str | None:
@@ -278,7 +279,7 @@ class AudioPlan:
     channels: int = 0
 
 
-def plan_audio(tracks: list[Track], args: Namespace) -> AudioPlan:
+def plan_audio(tracks: list[Track], args: Options) -> AudioPlan:
     t0 = tracks[0]
     blocker = copy_blocker(tracks)
     mode = args.audio

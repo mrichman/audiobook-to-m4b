@@ -12,13 +12,14 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from .util import run
 
 
 @dataclass(frozen=True)
 class Probe:
-    info: dict = field(default_factory=dict)  # ffprobe's JSON: format, streams, chapters
+    info: dict[str, Any] = field(default_factory=dict)  # ffprobe's JSON: format, streams, chapters
     ok: bool = True  # ffprobe exited 0
     stderr: str = ""  # its warnings, or why it failed
 
@@ -39,6 +40,7 @@ def probe_file(path: Path, *, errors_only: bool = False) -> Probe:
             str(path),
         ]
     )
+    info: dict[str, Any]
     try:
         info = json.loads(out.stdout or "{}")
     except ValueError:

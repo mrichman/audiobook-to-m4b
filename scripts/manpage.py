@@ -9,7 +9,7 @@ import os
 import sys
 from pathlib import Path
 
-from argparse_manpage.manpage import Manpage
+from argparse_manpage.manpage import Manpage  # pyright: ignore[reportMissingTypeStubs]  # untyped
 
 from audiobook_to_m4b.options import build_parser
 
