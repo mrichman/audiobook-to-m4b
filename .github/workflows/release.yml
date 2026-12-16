@@ -1,6 +1,7 @@
 # On a version tag (v0.2.0; `just release 0.2.0` makes one): test on Linux and
 # macOS, then publish the package to PyPI and a linux/amd64 + linux/arm64 image
-# to ghcr.io, then make a GitHub release with the wheel and sdist.
+# to ghcr.io, then make a GitHub release with the wheel and sdist, its notes
+# taken from CHANGELOG.md.
 #
 # PyPI uses trusted publishing, so no token is stored here: the project on
 # pypi.org lists this repository, release.yml and the "pypi" environment as a
@@ -28,6 +29,8 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME doesn't match version $version in pyproject.toml"
             exit 1
           fi
+      - name: Check that CHANGELOG.md has notes for it
+        run: python3 scripts/changelog.py notes "${GITHUB_REF_NAME#v}" > /dev/null
       - run: uv build
       - uses: actions/upload-artifact@v7
         with:
@@ -111,6 +114,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: dist
@@ -119,6 +123,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          python3 scripts/changelog.py notes "${GITHUB_REF_NAME#v}" > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
-            --generate-notes --verify-tag \
+            --notes-file notes.md --title "$GITHUB_REF_NAME" --verify-tag \
             $(case "$GITHUB_REF_NAME" in *a*|*b*|*rc*) echo --prerelease;; esac)

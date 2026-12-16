@@ -78,7 +78,7 @@ docker-run dir *args:
     [ -t 0 ] && [ -t 1 ] && tty="-t"
     exec docker run --rm -i $tty --user "$(id -u):$(id -g)" -v "$dir":/books {{ image }} "$@"
 
-# Set the version, commit and tag it, e.g. `just release 0.2.0`; pushing the tag publishes
+# Date the changelog's Unreleased notes, set the version, commit and tag, e.g. `just release 0.2.0`
 release version:
     #!/bin/sh
     set -eu
@@ -88,9 +88,10 @@ release version:
     if [ "$(git branch --show-current)" != main ]; then
         echo "release from main" >&2; exit 1
     fi
-    uv version "$1"
     just check
-    git commit -q -m "Release $1" pyproject.toml uv.lock
+    python3 scripts/changelog.py release "$1"
+    uv version "$1"
+    git commit -q -m "Release $1" pyproject.toml uv.lock CHANGELOG.md
     git tag -a "v$1" -m "audiobook-to-m4b $1"
     echo
     echo "Tagged v$1. To publish to PyPI and ghcr.io and make the GitHub release:"

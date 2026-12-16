@@ -41,6 +41,8 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
 COPY tests ./tests
+COPY scripts ./scripts
+COPY CHANGELOG.md ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked \
     && uv run --no-sync pytest -p no:cacheprovider

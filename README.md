@@ -418,10 +418,14 @@ Commands run side by side, so the number pairs each end with its start.
 suite on a macOS runner with Homebrew's FFmpeg every Monday, before every
 release, and on demand from the Actions tab.
 
-**Releasing.** `just release 0.2.0` sets the version in `pyproject.toml` and
-`uv.lock`, runs `just check`, commits and tags `v0.2.0`. Pushing the tag
-(`git push origin main v0.2.0`) runs the release workflow: the tests, then the
-package to PyPI, the image to ghcr.io and a GitHub release with notes.
+**Releasing.** Note each change under "Unreleased" in
+[CHANGELOG.md](https://github.com/mrichman/audiobook-to-m4b/blob/main/CHANGELOG.md)
+as you make it. `just release 0.2.0` runs `just check`, turns "Unreleased" into
+"0.2.0" with today's date (refusing if it's empty), sets the version in
+`pyproject.toml` and `uv.lock`, commits and tags `v0.2.0`. Pushing the tag
+(`git push origin main v0.2.0`) runs the release workflow: the tests on Linux
+and macOS, then the package to PyPI, the image to ghcr.io, and a GitHub
+release whose notes are that changelog section.
 
 **Editor.** `.vscode/` points VS Code and VSCodium at `.venv`, formats with Ruff
 on save, runs the tests in one process so breakpoints work, and recommends the
