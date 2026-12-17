@@ -36,7 +36,7 @@ audiobook-to-m4b runs on **free-threaded Python** (3.15t), the build of CPython
 without the global interpreter lock, and CI tests it there on every push:
 
 ```sh
-uv tool install --python 3.15t git+https://github.com/mrichman/audiobook-to-m4b
+uv tool install --python 3.15t audiobook-to-m4b
 audiobook-to-m4b --version   # Python 3.15.2 free-threaded, no GIL (...)
 ```
 
@@ -91,29 +91,27 @@ uv tool install mlx-whisper   # optional, Apple Silicon (or: brew install openai
 
 ## Install
 
-There's no release yet, so the package isn't on PyPI: install it from GitHub.
-
 ```sh
-uv tool install git+https://github.com/mrichman/audiobook-to-m4b
+uv tool install audiobook-to-m4b
 ```
 
-This installs the code on `main` and puts `audiobook-to-m4b` on your `PATH` in
-its own environment (uv fetches Python 3.15 if you don't have it). To update it
-to the newest `main` later, run the same command with `--reinstall`.
+This installs the latest release from PyPI and puts `audiobook-to-m4b` on your
+`PATH` in its own environment (uv fetches Python 3.15 if you don't have it). To
+upgrade later, run `uv tool upgrade audiobook-to-m4b`.
 
 To try it without installing:
 
 ```sh
-uvx --from git+https://github.com/mrichman/audiobook-to-m4b audiobook-to-m4b --help
+uvx audiobook-to-m4b --help
 ```
 
-From the first release on, `uv tool install audiobook-to-m4b` will install the
-latest release from PyPI instead.
+For the newest code on `main` rather than the last release, install
+`git+https://github.com/mrichman/audiobook-to-m4b` instead.
 
 ### Check where a release came from
 
-From the first release on, the release workflow signs an attestation for
-each file it publishes, saying which commit and workflow built it. With the [GitHub CLI](https://cli.github.com/)
+The release workflow signs an attestation for each file it publishes, saying
+which commit and workflow built it. With the [GitHub CLI](https://cli.github.com/)
 you can check a downloaded wheel or a published image against it:
 
 ```sh
@@ -137,8 +135,8 @@ audiobook-to-m4b --completion bash > ~/.local/share/bash-completion/completions/
 
 The man page is
 [man/audiobook-to-m4b.1](https://github.com/mrichman/audiobook-to-m4b/blob/main/man/audiobook-to-m4b.1)
-(`man ./man/audiobook-to-m4b.1` in a checkout), and each GitHub release will
-have a copy.
+(`man ./man/audiobook-to-m4b.1` in a checkout), and each GitHub release has a
+copy.
 
 `--version` also names the Python, FFmpeg and Whisper the program would use,
 and where each one is: worth pasting into a bug report.
@@ -148,9 +146,8 @@ and where each one is: worth pasting into a bug report.
 
 <!-- --8<-- [start:docker] -->
 The image holds the program, Python and FFmpeg 9.1, so you need nothing else
-installed. There's no release yet, so no published image either: [build it
-yourself](#build-it-yourself) for now. From the first release on, each release
-is published as a multi-architecture image (linux/amd64 and linux/arm64):
+installed. Each release is published as a multi-architecture image (linux/amd64
+and linux/arm64):
 
 ```sh
 docker pull ghcr.io/mrichman/audiobook-to-m4b
@@ -673,9 +670,10 @@ as you make it. `just release 0.2.0` runs `just check`, turns "Unreleased" into
 `pyproject.toml` and `uv.lock`, commits and tags `v0.2.0`. Pushing the tag
 (`git push origin main v0.2.0`) runs the release workflow: the tests on Linux
 and macOS and the package check (`scripts/check-dist.sh`, which CI also runs
-on every push), then the package to PyPI, the images (with and without Whisper) to
-ghcr.io, each with a signed attestation, and a GitHub release whose notes are
-that changelog section, with the wheel, sdist and man page attached.
+on every push), then the images (with and without Whisper) to ghcr.io and,
+when the repository variable `PYPI_PUBLISH` is `true`, the package to PyPI, each
+with a signed attestation, and a GitHub release whose notes are that changelog
+section, with the wheel, sdist and man page attached.
 
 **Docs site.** [zensical.toml](https://github.com/mrichman/audiobook-to-m4b/blob/main/zensical.toml)
 builds it from this README: each page in `docs/` includes the sections marked

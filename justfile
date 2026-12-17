@@ -137,7 +137,7 @@ release version:
     git commit -q -m "Release $1" pyproject.toml uv.lock CHANGELOG.md
     git tag -a "v$1" -m "audiobook-to-m4b $1"
     echo
-    echo "Tagged v$1. To publish to PyPI and ghcr.io and make the GitHub release:"
+    echo "Tagged v$1. To publish to ghcr.io (and PyPI, if PYPI_PUBLISH is set) and make the GitHub release:"
     echo "  git push origin main v$1"
 
 # Remove build output and caches

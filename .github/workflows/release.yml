@@ -5,7 +5,10 @@
 #
 # PyPI uses trusted publishing, so no token is stored here: the project on
 # pypi.org lists this repository, release.yml and the "pypi" environment as a
-# trusted publisher.
+# trusted publisher. It runs only when the repository variable PYPI_PUBLISH is
+# "true" (Settings > Secrets and variables > Actions > Variables); without it a
+# release is published to ghcr.io and GitHub only, so a PyPI outage or a
+# missing publisher can't hold back the rest.
 #
 # Everything published carries a signed attestation that this workflow built
 # it from the tagged commit: the wheel and sdist (GitHub's attestations, and
@@ -83,6 +86,7 @@ jobs:
 
   pypi:
     needs: [build, test, macos]
+    if: vars.PYPI_PUBLISH == 'true'
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -184,6 +188,10 @@ jobs:
 
   release:
     needs: [pypi, image]
+    # After PyPI, or without it when it's turned off (skipped).
+    if: >-
+      ${{ !cancelled() && needs.image.result == 'success'
+      && (needs.pypi.result == 'success' || needs.pypi.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -200,7 +208,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/changelog.py notes "${GITHUB_REF_NAME#v}" > notes.md
+          pre=""
+          case "$GITHUB_REF_NAME" in *a*|*b*|*rc*) pre=--prerelease;; esac
           gh release create "$GITHUB_REF_NAME" dist/* man/audiobook-to-m4b.1 \
             --repo "$GITHUB_REPOSITORY" \
             --notes-file notes.md --title "$GITHUB_REF_NAME" --verify-tag \
-            $(case "$GITHUB_REF_NAME" in *a*|*b*|*rc*) echo --prerelease;; esac)
+            ${pre:+"$pre"}
