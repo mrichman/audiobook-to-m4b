@@ -2,6 +2,7 @@
 
 import argparse
 import platform
+import re
 import shutil
 import sys
 from dataclasses import dataclass
@@ -150,6 +151,27 @@ class VersionAction(argparse.Action):
         parser.exit()
 
 
+# Help that gives its own default: "(default: all)", "change (default)", "default -18".
+STATED_DEFAULT = re.compile(r"\bdefault(?::|\)| -?\d)")
+
+
+class HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
+    """Name an option's default only where it says something: not for a
+    switch (an off switch's default of True reads as on), not when the
+    default is None or False, and not when the help already gives it."""
+
+    @override
+    def _get_help_string(self, action: argparse.Action) -> str | None:
+        text = action.help or ""
+        if (
+            action.nargs == 0
+            or action.default in (None, False, argparse.SUPPRESS)
+            or STATED_DEFAULT.search(text)
+        ):
+            return text
+        return super()._get_help_string(action)
+
+
 def completes(action: argparse.Action, kind: object) -> None:
     """What --completion offers for an option's value (shtab.FILE or
     shtab.DIRECTORY). Action has no such field; shtab reads it by name."""
@@ -160,7 +182,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="audiobook-to-m4b",
         description="Merge audiobook files in a directory into one chapterized .m4b.",
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        formatter_class=HelpFormatter,
     )
     completes(
         ap.add_argument(

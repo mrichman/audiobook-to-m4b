@@ -23,6 +23,7 @@ from .options import parse_args
 from .output import ExitCode, error, say, warn
 from .plan import plan_book, print_plan
 from .routing import Routed
+from .runlock import Busy, run_lock
 from .util import COLLECTIONS, BookError
 
 if TYPE_CHECKING:
@@ -51,6 +52,14 @@ def ffmpeg_warning(args: Options) -> str | None:
     )
 
 
+def busy(e: Busy, args: Options) -> int:
+    """Another run has the folders. A scheduled --quiet run says nothing: the
+    one still working will report what it does."""
+    if not args.quiet:
+        error(e)
+    return ExitCode.BUSY
+
+
 def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, _terminated)
     args = parse_args(argv)
@@ -74,7 +83,11 @@ def main(argv: list[str] | None = None) -> int:
     if msg := ffmpeg_warning(args):
         warn(msg)
     if editing:
-        status, written = run_chapter_edit(root, args)
+        try:
+            with run_lock(root, args):
+                status, written = run_chapter_edit(root, args)
+        except Busy as e:
+            return busy(e, args)
         if args.abs_scan and written:
             truststore.inject_into_ssl()
             abs_scan(args, written)
@@ -82,6 +95,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.interactive:
         try:
             return run_interactive(root, list(sys.argv[1:] if argv is None else argv))
+        except Busy as e:
+            return busy(e, args)
         except BookError as e:
             error(e)
             return ExitCode.FAILED
@@ -93,20 +108,23 @@ def main(argv: list[str] | None = None) -> int:
     if args.jobs > 1 and not args.dry_run:
         sys.stdout, sys.stderr = Routed(sys.stdout), Routed(sys.stderr)
     try:
-        if args.restore:
-            return run_restore(root, args.restore, args)
-        if args.purge_replaced is not None:
-            return run_purge(root, args.purge_replaced, args)
-        if args.audit:
-            return run_library(root, args)
-        if args.batch:
-            written, failed = run_batch(root, args)
-            status = ExitCode.FAILED if failed else ExitCode.OK
-        else:
-            plan = plan_book(root, args)
-            print_plan(plan)
-            if not args.dry_run:
-                written.append(build_book(plan, args))
+        with run_lock(root, args):
+            if args.restore:
+                return run_restore(root, args.restore, args)
+            if args.purge_replaced is not None:
+                return run_purge(root, args.purge_replaced, args)
+            if args.audit:
+                return run_library(root, args)
+            if args.batch:
+                written, failed = run_batch(root, args)
+                status = ExitCode.FAILED if failed else ExitCode.OK
+            else:
+                plan = plan_book(root, args)
+                print_plan(plan)
+                if not args.dry_run:
+                    written.append(build_book(plan, args))
+    except Busy as e:
+        return busy(e, args)
     except BookError as e:
         error(e)
         return ExitCode.FAILED

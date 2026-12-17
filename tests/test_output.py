@@ -41,6 +41,7 @@ def test_exit_codes_are_stable():
         "OK": 0,
         "FAILED": 1,
         "USAGE": 2,
+        "BUSY": 75,
         "INTERRUPTED": 130,
     }
 

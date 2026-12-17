@@ -53,6 +53,27 @@ def test_completion_knows_options_and_choices(
     assert "author-title" in script  # --layout's choices
 
 
+def option_help(text: str, flag: str) -> str:
+    """One option's entry in --help, its wrapped lines joined."""
+    entry = text.split(f"\n  {flag}", 1)[1].split("\n  -", 1)[0]
+    return " ".join(entry.split())
+
+
+def test_help_names_only_defaults_that_say_something(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    text = options.build_parser().format_help()
+    # An off switch's True default read as if it were on, and None and False said nothing.
+    for flag in ("--no-verify", "--no-replace-existing", "-f, --force", "--output-dir", "--title"):
+        assert "default" not in option_help(text, flag), flag
+    # Said once, where the help already gives it.
+    assert option_help(text, "-o, --output").count("default") == 1
+    assert option_help(text, "--cores").count("default") == 1
+    # Real values still shown, including where the help says "default options".
+    assert "(default: flat)" in option_help(text, "--layout")
+    assert "(default: 1)" in option_help(text, "-j, --jobs")
+    assert "(default: ~/.config/audiobook-to-m4b.toml)" in option_help(text, "--config")
+
+
 def load_manpage_script():
     spec = importlib.util.spec_from_file_location("manpage", ROOT / "scripts" / "manpage.py")
     assert spec and spec.loader

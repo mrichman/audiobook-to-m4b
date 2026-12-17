@@ -389,6 +389,10 @@ done), or ffmpeg or ffprobe is missing.
 .B 2
 Bad options or config file values, or the folder doesn't exist.
 .TP
+.B 75
+Another run is already working on the same folders; nothing was done.
+Try again later.
+.TP
 .B 130
 Interrupted (Ctrl\-C or SIGTERM); partial files are removed.
 .SH ENVIRONMENT
@@ -406,8 +410,10 @@ Defaults for any option, by its long name with underscores
 \-\-config names another file.
 .TP
 .I ~/.local/state/audiobook\-to\-m4b/
-Build logs, the record of failed books, and the Audible lookup and
-\-\-deep caches.
+Build logs, the record of failed books, the Audible lookup and
+\-\-deep caches, and in
+.IR locks/ ,
+the runs in progress and the folders each is working on.
 .SH SEE ALSO
 .BR ffmpeg (1),
 .BR ffprobe (1)

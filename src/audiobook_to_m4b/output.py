@@ -22,6 +22,7 @@ class ExitCode(IntEnum):
     OK = 0
     FAILED = 1  # something couldn't be done: a book or item failed, or FFmpeg is missing
     USAGE = 2  # bad options or config (as argparse), or nothing to work on
+    BUSY = 75  # another run is working on the same folders (EX_TEMPFAIL: try again later)
     INTERRUPTED = 130  # Ctrl-C or SIGTERM (128 + SIGINT, as shells report it)
 
 

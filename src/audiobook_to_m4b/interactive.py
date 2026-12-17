@@ -26,6 +26,7 @@ from .options import build_parser, parse_args
 from .output import ExitCode, error
 from .plan import plan_book, print_plan
 from .routing import Routed
+from .runlock import run_lock
 from .transcribe import whisper_exe
 from .util import BookError, die, fmt_bytes, fmt_time, pmap
 
@@ -492,7 +493,8 @@ def interactive_book(root: Path, base: list[str], ap: argparse.ArgumentParser) -
         if act == "change":
             opts = None
             continue
-        out = build_book(plan, final)
+        with run_lock(root, final):
+            out = build_book(plan, final)
         if final.abs_scan:
             truststore.inject_into_ssl()
             abs_scan(final, [out])
@@ -613,7 +615,8 @@ def interactive_batch(
             continue
         if final.jobs > 1 and not isinstance(sys.stdout, Routed):
             sys.stdout, sys.stderr = Routed(sys.stdout), Routed(sys.stderr)
-        written, failed = run_batch(root, final)
+        with run_lock(root, final):
+            written, failed = run_batch(root, final)
         if final.abs_scan and written:
             truststore.inject_into_ssl()
             abs_scan(final, written)
@@ -716,7 +719,7 @@ def interactive_audit(root: Path, base: list[str], ap: argparse.ArgumentParser) 
         if act == "change":
             continue
         if not changes:
-            return run_library(root, final)
+            return run_library(root, final)  # a report: changes nothing
         run_library(root, replace(final, dry_run=True))
         act = ask_choice(
             "Apply these changes?",
@@ -731,7 +734,8 @@ def interactive_audit(root: Path, base: list[str], ap: argparse.ArgumentParser) 
             raise Cancelled
         if act == "change":
             continue
-        return run_library(root, final)
+        with run_lock(root, final):
+            return run_library(root, final)
 
 
 def run_interactive(root: Path, argv: list[str]) -> int:

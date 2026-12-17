@@ -53,6 +53,11 @@ The package and images carry signed build attestations
 
 ### Changed
 
+- One run at a time works on a folder: a run that would change files where
+  another is working (the same folder, or one inside or above it) exits with
+  the new status 75 and changes nothing, quietly with `--quiet`, so a
+  scheduled `--batch` that starts before the last one ends leaves it be. Dry
+  runs and a plain `--audit` aren't held back.
 - A folder that doesn't exist exits with status 2 (bad usage) rather than 1;
   the README lists the exit codes.
 - `--notify` sends only after runs in which a book was written or failed
@@ -62,6 +67,8 @@ The package and images carry signed build attestations
 
 ### Fixed
 
+- `--help` said `(default: True)` for `--no-verify` and the other off
+  switches, as if they were on, and named some defaults twice.
 - A chapter heading read as "Chapter Twenty. One Last Chance" was taken for
   chapter 21, "Last Chance".
 - A title that leads with a series named in another alphabet ("Été [01]

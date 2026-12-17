@@ -375,6 +375,14 @@ skipped.
     --quiet --notify https://ntfy.sh/my-topic
   ```
 
+- One run at a time works on a folder. A run that would change files in a
+  folder another run is working on (the same one, or one inside or above it)
+  exits with status 75 and changes nothing, so a scheduled run that starts
+  while the last one is still going leaves it to finish. With `--quiet` it
+  prints nothing. Dry runs and a plain `--audit` aren't held back. The check
+  covers runs on one computer (or in one container's home folder), not runs
+  from two computers on one network share.
+
 ### A whole library (`--audit`)
 
 `--audit DIRECTORY` reads an Audiobookshelf library and reports:
@@ -470,8 +478,8 @@ choice or a word where a number belongs stops the program, naming the file and
 the setting to fix. Options given on the command line override the file.
 
 The Audiobookshelf API token can be given with `--abs-token` or the `ABS_TOKEN`
-environment variable. Build logs and the record of failed books are kept in
-`~/.local/state/audiobook-to-m4b/`.
+environment variable. Build logs, the record of failed books and the locks
+of runs in progress are kept in `~/.local/state/audiobook-to-m4b/`.
 
 ### Exit status
 
@@ -480,6 +488,7 @@ environment variable. Build logs and the record of failed books are kept in
 | 0 | done; with `--batch` or `--audit`, every book was |
 | 1 | something couldn't be done: a book or item failed (the others were still done), or `ffmpeg` or `ffprobe` is missing |
 | 2 | bad options or config values, or the folder doesn't exist |
+| 75 | another run is already working on the same folders; nothing was done (try again later) |
 | 130 | interrupted (Ctrl-C or SIGTERM); partial files are removed |
 <!-- --8<-- [end:config] -->
 
@@ -617,6 +626,7 @@ src/audiobook_to_m4b/
   audiobookshelf.py  Audiobookshelf API
   report.py          --report
   batch.py, jobs.py  many books, side by side
+  runlock.py         one run at a time per folder
   archive.py, fs.py, probe.py, routing.py, net.py, util.py, constants.py
   library/           --audit and what it can fix: audit, fix, organize,
                      splits, housekeeping, duplicates, fill
