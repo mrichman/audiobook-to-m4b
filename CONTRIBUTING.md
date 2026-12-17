@@ -26,7 +26,8 @@ audit) before each push, in about 4 seconds. Without just: `uv sync`, then
 ## Before you open a pull request
 
 - `just check` passes: ruff, basedpyright, zizmor on the workflows, and the
-  tests. `just test-fast` runs the tests that need no FFmpeg in about a second.
+  tests. `just test-fast` runs the tests that need no FFmpeg in about a second,
+  and `just watch` reruns them each time you save.
   It also runs ty, a second type checker, which CI requires too.
 - `just cov` passes: coverage (of branches) doesn't drop below `fail_under` in
   `pyproject.toml`. If your tests raise it, raise `fail_under` to match.

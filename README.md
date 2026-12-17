@@ -579,6 +579,7 @@ recipes (`just` lists them all):
 | `just fmt` | fixes what ruff can, and formats |
 | `just test ARGS` | the tests; arguments go to pytest, e.g. `just test -k parts -n0` |
 | `just test-fast` | only the tests that need no FFmpeg |
+| `just watch ARGS` | the tests that need no FFmpeg, again each time a `.py` file is saved (Enter reruns, q quits) |
 | `just cov` | the tests with branch coverage: missing lines in the terminal, the full report in `htmlcov/`; fails below `fail_under` |
 | `just run ARGS` | the program from this checkout |
 | `just sample-library DIR` | a fake library and downloads folder to try it on (below) |

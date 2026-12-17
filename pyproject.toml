@@ -106,6 +106,7 @@ dev = [
     "hypothesis>=6.177.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    "pytest-watcher>=0.6.3",
     "pytest-xdist>=3.9.0",
     "ruff>=0.17.7",
     "ty>=1.4.0",

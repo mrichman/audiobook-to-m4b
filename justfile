@@ -24,6 +24,13 @@ test *args:
 test-fast *args:
     uv run pytest -m "not ffmpeg" "$@"
 
+# The patterns match whole paths, hence the **/: pytest-watcher's default,
+# *.py, matches nothing with watchdog 7.
+
+# Rerun the tests that need no FFmpeg each time a .py file is saved; extra arguments go to pytest
+watch *args:
+    uv run ptw --now --clear --patterns '**/*.py' --ignore-patterns '**/.venv/**' . -m "not ffmpeg" "$@"
+
 # Run the tests and report coverage: missing lines here, the full report in htmlcov/
 cov *args:
     uv run pytest --cov --cov-report=term-missing --cov-report=html "$@"
