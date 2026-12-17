@@ -1,7 +1,8 @@
-# The suite on macOS with Homebrew's FFmpeg: weekly, by hand, and before every
-# release (release.yml calls it). CI runs on Linux only, so this is what
-# exercises the macOS code paths, such as reading `mount` for network shares
-# and Apple's AAC encoder (aac_at).
+# The suite on macOS, on a self-hosted runner on an Apple Silicon Mac with
+# Homebrew's FFmpeg: weekly, by hand, and before every release (release.yml
+# calls it). CI runs on Linux only, so this is what exercises the macOS code
+# paths, such as reading `mount` for network shares and Apple's AAC encoder
+# (aac_at).
 name: macOS
 
 on:
@@ -15,17 +16,22 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-15
+    # The self-hosted runner on the maintainer's Mac (Apple Silicon); a job
+    # waits in the queue while it's offline, and that includes a release's.
+    runs-on: [self-hosted, macOS, ARM64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-      - name: Install FFmpeg
+      # The machine's own FFmpeg: installed only if there's none, never
+      # upgraded here (brew install would upgrade an older one).
+      - name: FFmpeg
         env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
           HOMEBREW_NO_ENV_HINTS: "1"
         run: |
-          brew install ffmpeg
+          command -v ffmpeg >/dev/null || brew install ffmpeg
           ffmpeg -version | head -1
       - run: uv run --frozen pytest
