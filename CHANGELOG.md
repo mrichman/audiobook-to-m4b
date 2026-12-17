@@ -6,6 +6,11 @@ publishes the section as the GitHub release notes.
 
 ## Unreleased
 
+The program is the same as in 0.1.0. Before each release, its tests now run
+on an Apple Silicon Mac (macOS, with Homebrew's FFmpeg) as well as
+on Linux, and the repository keeps that test machine's runner folder out of
+git and out of Docker builds.
+
 ## 0.1.0 - 2026-12-17
 
 The first release as a package: `uv tool install audiobook-to-m4b`, or the
