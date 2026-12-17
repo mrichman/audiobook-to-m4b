@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Protocol, final, override
 
 import pytest
+from hypothesis import settings
 lazy from mutagen.mp4 import MP4, MP4Tags
 
 import audiobook_to_m4b
@@ -17,6 +18,10 @@ from audiobook_to_m4b.cli import main
 from audiobook_to_m4b.media import Probe
 from audiobook_to_m4b.options import Options, parse_args
 from audiobook_to_m4b.util import json_obj
+
+# Property tests try 100 inputs each by default, which keeps the suite fast;
+# `pytest --hypothesis-profile thorough tests/test_properties.py` tries many more.
+settings.register_profile("thorough", max_examples=5000)
 
 # What the fixtures below hand a test, for its parameters' annotations.
 
@@ -113,7 +118,7 @@ def make_options(*argv: str, **fields: Any) -> Options:
     return replace(parse_args([".", "--config", NO_CONFIG, *argv]), **fields)
 
 
-MEDIA_TOOLS = {"ffmpeg", "ffprobe", "whisper"}
+MEDIA_TOOLS = {"ffmpeg", "ffprobe", "whisper", "mlx_whisper"}
 
 
 @pytest.fixture(autouse=True)
@@ -302,9 +307,10 @@ class FakeAbs:
 
     Like the real one: a scan makes an item of each folder holding audio (a
     file at the top is an item by itself), marks items whose files are gone
-    isMissing, reads a new item's chapters from its file but keeps the ones it
-    stored for an item it already knows; DELETE drops only the record. It
-    doesn't honor .ignore, as the real file watcher doesn't for _replaced/.
+    isMissing, reads a new item's chapters and details (_metadata) from its
+    file but keeps the ones it stored for an item it already knows; DELETE
+    drops only the record. It doesn't honor .ignore, as the real file watcher
+    doesn't for _replaced/.
     """
 
     TOKEN: str = "secret"
@@ -405,7 +411,12 @@ class FakeAbs:
                 "isFile": is_file,
                 "isMissing": False,
                 "title": Path(rel).stem if is_file else Path(rel).name,
-                "media": {"audioFiles": media, "chapters": self._chapters(files)},
+                "media": {
+                    "audioFiles": media,
+                    "chapters": self._chapters(files),
+                    "metadata": self._metadata(files),
+                    "tags": [],
+                },
             }
         for rel, it in by_rel.items():
             if rel not in found:
@@ -425,6 +436,26 @@ class FakeAbs:
             }
             for i, c in enumerate(chapters)
         ]
+
+    @staticmethod
+    def _metadata(files: list[Path]) -> dict[str, Any]:
+        """A new book's details as the real server reads them from tags: a
+        title, the composer as narrator and a description; no publisher,
+        series or ASIN from an .m4b."""
+        tags: dict[str, str] = {}
+        if len(files) == 1:
+            tags = {
+                k.lower(): v for k, v in json_obj(probe(files[0]), "format").get("tags", {}).items()
+            }
+        return {
+            "title": tags.get("title") or files[0].parent.name,
+            "authors": [{"id": "au1", "name": tags["artist"]}] if tags.get("artist") else [],
+            "narrators": [tags["composer"]] if tags.get("composer") else [],
+            "series": [],
+            "description": tags.get("description") or None,
+            "publisher": None,
+            "asin": None,
+        }
 
     def item_at(self, rel: str) -> dict[str, Any]:
         return next(it for it in self.items.values() if it["relPath"] == rel)
@@ -458,6 +489,12 @@ class FakeAbs:
             case "POST", ["api", "items", iid, "chapters"] if iid in self.items:
                 self.items[iid]["media"]["chapters"] = (body or {})["chapters"]
                 return 200, {"success": True}
+            case "PATCH", ["api", "items", iid, "media"] if iid in self.items:
+                media = self.items[iid]["media"]
+                media["metadata"].update((body or {}).get("metadata") or {})
+                if body and "tags" in body:
+                    media["tags"] = body["tags"]
+                return 200, {"updated": True}
             case "GET", ["api", "me"]:
                 return 200, {"bookmarks": self.bookmarks}
             case "GET", ["api", "me", "progress", iid] if iid in self.progress:

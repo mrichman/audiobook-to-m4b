@@ -3,13 +3,14 @@
 audiobook\-to\-m4b \- merge audiobook files into one chapterized .m4b
 .SH SYNOPSIS
 .B audiobook\-to\-m4b
-[-h] [--config CONFIG] [--version] [--completion {bash,zsh,tcsh,fish,powershell}] [-o OUTPUT] [--output-dir OUTPUT_DIR] [--layout {flat,author-title,abs}] [--no-replace-existing] [-f] [-n] [--debug] [-q] [-i] [--batch] [--no-verify] [--report] [--archive-sources [DIR]] [--audit] [--organize] [--fix [{playback,all}]] [--clean] [--dedupe] [--yes] [--collection-folder NAME] [--fill [{both,chapters,covers}]] [--limit LIMIT] [-j JOBS] [--cores N] [--min-free GB] [--retry-failed] [--notify URL|COMMAND] [--notify-on {change,failure,always}] [--only TEXT] [--restore PATH] [--purge-replaced DAYS] [--json] [--deep] [--audio {auto,copy,alac,aac}] [--normalize [LUFS]] [-b BITRATE] [--sample-rate SAMPLE_RATE] [--channels {1,2}] [--encoder ENCODER] [--chapters {auto,title,filename,number,embedded,silence,audible}] [--silence-db SILENCE_DB] [--silence-min SILENCE_MIN] [--chapter-titles FILE|gutenberg[:ID]|audible|narration] [--title TITLE] [--author AUTHOR] [--narrator NARRATOR] [--year YEAR] [--genre GENRE] [--description DESCRIPTION] [--publisher PUBLISHER] [--series SERIES] [--series-part SERIES_PART] [--raw-title] [--clean-title] [-c COVER] [--cover-source {auto,local,online}] [-l] [--asin ASIN] [--audible-tolerance PCT] [--region {au,ca,de,es,fr,in,it,jp,uk,us}] [--no-listen] [--whisper WHISPER] [--whisper-model WHISPER_MODEL] [--abs-scan] [--no-abs-sync-chapters] [--abs-url ABS_URL] [--abs-token ABS_TOKEN] [--abs-library ABS_LIBRARY] [directory]
+[-h] [--config CONFIG] [--version] [--completion {bash,zsh,tcsh,fish,powershell}] [-o OUTPUT] [--output-dir OUTPUT_DIR] [--layout {flat,author-title,abs}] [--no-replace-existing] [-f] [-n] [--debug] [-q] [-i] [--batch] [--no-verify] [--report] [--archive-sources [DIR]] [--audit] [--organize] [--fix [{playback,all}]] [--clean] [--dedupe] [--yes] [--collection-folder NAME] [--fill [{both,chapters,covers}]] [--limit LIMIT] [-j JOBS] [--cores N] [--min-free GB] [--retry-failed] [--notify URL|COMMAND] [--notify-on {change,failure,always}] [--only TEXT] [--restore PATH] [--purge-replaced DAYS] [--json] [--deep] [--audio {auto,copy,alac,aac}] [--normalize [LUFS]] [-b BITRATE] [--sample-rate SAMPLE_RATE] [--channels {1,2}] [--encoder ENCODER] [--chapters {auto,title,filename,number,embedded,silence,audible}] [--silence-db SILENCE_DB] [--silence-min SILENCE_MIN] [--chapter-titles FILE|gutenberg[:ID]|librivox[:ID]|audible|narration] [--chapters-out FILE] [--chapters-in FILE] [--title TITLE] [--author AUTHOR] [--narrator NARRATOR] [--year YEAR] [--genre GENRE] [--description DESCRIPTION] [--publisher PUBLISHER] [--series SERIES] [--series-part SERIES_PART] [--raw-title] [--clean-title] [-c COVER] [--cover-source {auto,local,online}] [-l] [--asin ASIN] [--audible-tolerance PCT] [--region {au,ca,de,es,fr,in,it,jp,uk,us}] [--no-listen] [--whisper WHISPER] [--whisper-model MODEL] [--abs-scan] [--no-abs-sync-chapters] [--no-abs-sync-details] [--abs-url ABS_URL] [--abs-token ABS_TOKEN] [--abs-library ABS_LIBRARY] [directory]
 .SH DESCRIPTION
 Merge audiobook files in a directory into one chapterized .m4b.
 
 .TP
 \fBdirectory\fR
-folder with the audio files (with \-\-batch: a library of folders)
+folder with the audio files (with \-\-batch: a library of folders; with
+\-\-chapters\-in or \-\-chapters\-out: an .m4b, or the folder holding it)
 
 .SH OPTIONS
 .TP
@@ -247,10 +248,23 @@ list, snapped to pauses
 \-\-chapters silence: shortest gap that marks a chapter, in seconds
 
 .TP
-\fB\-\-chapter\-titles\fR \fI\,FILE|gutenberg[:ID]|audible|narration\/\fR
-titles from a file (one per line), Project Gutenberg's text, the Audible
-edition, or the narrator reading each heading (Whisper). Used only if the
-count matches
+\fB\-\-chapter\-titles\fR \fI\,FILE|gutenberg[:ID]|librivox[:ID]|audible|narration\/\fR
+titles from a file (one per line), Project Gutenberg's text, a LibriVox
+recording's sections, the Audible edition, or the narrator reading each
+heading (Whisper). Used only if the count matches
+
+.TP
+\fB\-\-chapters\-out\fR \fI\,FILE\/\fR
+write the chapters of the .m4b given as DIRECTORY (or the one .m4b in it) to
+FILE ('\-' for the screen), a line each: '0:12:34 Title'; edit them and put
+them back with \-\-chapters\-in
+
+.TP
+\fB\-\-chapters\-in\fR \fI\,FILE\/\fR
+give the .m4b given as DIRECTORY (or the one .m4b in it) the chapters listed
+in FILE ('\-' to read them from standard input), as \-\-chapters\-out writes them;
+its audio is copied, not re\-encoded, and checked unchanged. With \-n, shows the
+changes only; with \-\-abs\-scan, Audiobookshelf gets them too
 
 .SH METADATA
 .TP
@@ -303,8 +317,9 @@ edition is confirmed; local: never download one
 .SH ONLINE
 .TP
 \fB\-l\fR, \fB\-\-lookup\fR
-fill missing metadata from Audible's catalog (sends the title and author to
-Audible)
+fill missing metadata from Audible's catalog, or for a book Audible doesn't
+sell, from LibriVox (its readers, when the running time matches) and Open
+Library (author, year, cover); sends the title and author to them
 
 .TP
 \fB\-\-asin\fR \fI\,ASIN\/\fR
@@ -325,11 +340,15 @@ with \-\-lookup: don't transcribe the opening credits to identify the edition
 
 .TP
 \fB\-\-whisper\fR \fI\,WHISPER\/\fR
-path to the whisper command (default: on PATH)
+path to the Whisper command, mlx_whisper or whisper (default: the first on
+PATH; mlx_whisper, on Apple Silicon's GPU, is several times faster)
 
 .TP
-\fB\-\-whisper\-model\fR \fI\,WHISPER_MODEL\/\fR
-Whisper model for credits and chapter titles
+\fB\-\-whisper\-model\fR \fI\,MODEL\/\fR
+Whisper model for credits and chapter titles (default: small.en with
+mlx_whisper, base.en with OpenAI's slower whisper); with mlx_whisper, a name
+such as small.en means mlx\-community/whisper\-small.en\-mlx, or give a Hugging
+Face repo or a folder
 
 .SH AUDIOBOOKSHELF
 .TP
@@ -340,6 +359,12 @@ there to match the files
 .TP
 \fB\-\-no\-abs\-sync\-chapters\fR
 with \-\-abs\-scan: leave Audiobookshelf's stored chapters alone
+
+.TP
+\fB\-\-no\-abs\-sync\-details\fR
+with \-\-abs\-scan: leave the narrator, publisher, series, description and ASIN
+Audiobookshelf stored alone (normally a new book's are set from its file, and
+the description only where it has none)
 
 .TP
 \fB\-\-abs\-url\fR \fI\,ABS_URL\/\fR

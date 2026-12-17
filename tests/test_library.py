@@ -217,7 +217,7 @@ def test_existing_folder_of_mp3s_is_replaced(library: Path):
 
 
 @pytest.mark.ffmpeg
-def test_progress_follows_a_moved_book(library: Path, monkeypatch: pytest.MonkeyPatch):
+def test_progress_and_edits_follow_a_moved_book(library: Path, monkeypatch: pytest.MonkeyPatch):
     books = audit_library(library)
     moves, _ = plan_moves(books, library)
     saturn = next(mv for mv in moves if mv.title.startswith("Saturn"))
@@ -241,6 +241,11 @@ def test_progress_follows_a_moved_book(library: Path, monkeypatch: pytest.Monkey
             it["media"] = {
                 "audioFiles": [{"metadata": {"filename": f.name, "size": f.stat().st_size}}],
                 "chapters": [],
+                # Edited in Audiobookshelf; the entry made after the move is read from tags.
+                "metadata": {"title": "Saturn Run", "narrators": ["Eric Conger"]}
+                if item_id == "old"
+                else {"title": "Saturn Run", "narrators": []},
+                "tags": ["favorites"] if item_id == "old" else [],
             }
             it["isMissing"] = item_id == "old" and "new" in items
             return it
@@ -265,6 +270,11 @@ def test_progress_follows_a_moved_book(library: Path, monkeypatch: pytest.Monkey
         {"currentTime": 52.0, "progress": 0.001, "isFinished": False},
     ) in calls
     assert ("POST", "/api/me/item/new/bookmark", {"time": 42, "title": "here"}) in calls
+    assert (
+        "PATCH",
+        "/api/items/new/media",
+        {"metadata": {"narrators": ["Eric Conger"]}, "tags": ["favorites"]},
+    ) in calls
     assert ("DELETE", "/api/items/old", None) in calls
 
 

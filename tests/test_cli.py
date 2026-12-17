@@ -96,5 +96,5 @@ def test_options_match_the_parser():
 def test_options_are_frozen():
     o = options.parse_args([".", "--config", "/nonexistent/config.toml"])
     with pytest.raises(dataclasses.FrozenInstanceError):
-        o.force = True  # pyright: ignore[reportAttributeAccessIssue]
+        o.force = True  # pyright: ignore[reportAttributeAccessIssue]  # ty: ignore[invalid-assignment]
     assert dataclasses.replace(o, force=True).force

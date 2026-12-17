@@ -35,13 +35,13 @@ def test_debug_shows_each_command_and_how_it_ended(
     ended = re.findall(r"^  \[(\d+)\] (\S+): exit (\d+), [\d.]+ s$", err, re.MULTILINE)
     assert started and {n for n, _ in started} == {n for n, _, _ in ended}
     assert all(rc == "0" for _, _, rc in ended)
-    # The first is an ffprobe of a file whose name has spaces; pasted into a
-    # shell, it runs.
+    # The first is an ffprobe of a file whose name has spaces (of either file:
+    # they're probed side by side); pasted into a shell, it runs.
     first = started[0][1]
     assert first.startswith("ffprobe ")
     # the point: a shell runs it as printed
     assert subprocess.run(first, shell=True, capture_output=True, check=False).returncode == 0  # noqa: S602
-    assert str(book / "01.mp3") in shlex.split(first)
+    assert shlex.split(first)[-1] in {str(book / "01.mp3"), str(book / "02.mp3")}
 
 
 def test_no_trace_without_debug(

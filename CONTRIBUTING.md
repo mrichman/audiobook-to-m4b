@@ -22,11 +22,17 @@ just hooks       # lint and format check before each commit
 ## Before you open a pull request
 
 - `just check` passes: ruff, basedpyright, zizmor on the workflows, and the
-  tests. `just test-fast` runs the tests that need no FFmpeg in under a second.
+  tests. `just test-fast` runs the tests that need no FFmpeg in about a second.
+  It also runs ty, a second type checker; CI reports what ty finds without
+  failing yet, but fix what it finds in code you touch.
+- `just cov` passes: coverage (of branches) doesn't drop below `fail_under` in
+  `pyproject.toml`. If your tests raise it, raise `fail_under` to match.
+- A parser of names or text (folder names, titles, timestamps) has a property
+  test in `tests/test_properties.py` as well as examples.
 - New behavior has a test. Tests that run FFmpeg are marked
   `@pytest.mark.ffmpeg` (the suite fails one that isn't); logic that only
   reads what ffprobe says can use the `fake_media` fixture and stay fast.
-- Code and tests are type-checked (basedpyright's recommended mode), so
+- Code and tests are type-checked (basedpyright's recommended mode, and ty), so
   annotate everything; a test's fixture parameters take the types in
   `tests/conftest.py` (`run_main: RunMain`, `fake_media: FakeMedia`, ...), and
   a test builds its options with `make_options(...)`.

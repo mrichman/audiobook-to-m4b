@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 lazy import time
 
 from ..archive import remove_empty_dirs
-from ..audiobookshelf import abs_item_for, abs_progress
+from ..audiobookshelf import abs_item_for, abs_progress, carried_details
 from ..discovery import is_audio
 from ..library.splits import holds_audio
 from ..metadata import clean_title
@@ -202,6 +202,11 @@ def abs_carry_over(srv: AbsServer, moves: list[Move], timeout: float = 300) -> N
                     f"/api/me/item/{new['id']}/bookmark",
                     {"time": bm["time"], "title": bm.get("title") or ""},
                 )
+            edits = (
+                {} if mv.mixed else carried_details(mv.old_item.get("media") or {}, new["media"])
+            )
+            if edits:
+                srv.request("PATCH", f"/api/items/{new['id']}/media", edits)
             old = srv.get(f"/api/items/{old_id}")
             removed = False
             if old.get("isMissing"):
@@ -211,8 +216,15 @@ def abs_carry_over(srv: AbsServer, moves: list[Move], timeout: float = 300) -> N
                 "is a book of its own now (the old entry held other books too, so "
                 "its progress wasn't copied)"
                 if mv.mixed
-                else f"carried over progress ({fmt_time(p.get('currentTime') or 0)}) and "
+                else f"carried over progress ({fmt_time(p.get('currentTime') or 0)}), "
                 f"{len(mv.bookmarks)} bookmark(s)"
+                + (
+                    f" and the details edited there ({', '.join(edits.get('metadata', {}))}"
+                    + (", tags" if "tags" in edits else "")
+                    + ")"
+                    if edits
+                    else ""
+                )
             )
             say(
                 f"Audiobookshelf: {mv.title!r} {what}"

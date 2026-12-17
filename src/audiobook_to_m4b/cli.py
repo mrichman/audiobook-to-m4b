@@ -14,6 +14,7 @@ from . import output
 from .audiobookshelf import abs_scan
 from .batch import run_batch
 from .build import build_book
+from .chapter_list import run_chapter_edit
 from .interactive import run_interactive
 from .library.replaced import run_purge, run_restore
 from .library.run import run_library
@@ -61,8 +62,10 @@ def main(argv: list[str] | None = None) -> int:
         unicodedata.normalize("NFC", c).strip().casefold() for c in args.collection_folders or []
     )
     root = Path(args.directory).expanduser().resolve()
-    if not root.is_dir():  # a usage error, reported before what's missing from PATH
-        error(f"{root} is not a directory")
+    editing = bool(args.chapters_in or args.chapters_out)  # one .m4b, which may be named
+    if not (root.is_dir() or (editing and root.is_file())):
+        # A usage error, reported before what's missing from PATH.
+        error(f"{root} is not a directory" + (" or a file" if editing else ""))
         return ExitCode.USAGE
     for tool in ("ffmpeg", "ffprobe"):
         if not shutil.which(tool):
@@ -70,6 +73,12 @@ def main(argv: list[str] | None = None) -> int:
             return ExitCode.FAILED
     if msg := ffmpeg_warning(args):
         warn(msg)
+    if editing:
+        status, written = run_chapter_edit(root, args)
+        if args.abs_scan and written:
+            truststore.inject_into_ssl()
+            abs_scan(args, written)
+        return status
     if args.interactive:
         try:
             return run_interactive(root, list(sys.argv[1:] if argv is None else argv))

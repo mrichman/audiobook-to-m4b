@@ -13,6 +13,7 @@ lazy import truststore
 from . import output
 from .archive import library_archive
 from .audible import apply_lookup, audnexus_chapters, largest_image, lookup_online
+from .catalogs import apply_elsewhere, librivox_titles, lookup_elsewhere
 from .chapters import audible_chapter_starts, embedded_chapters, silence_chapter_starts
 from .constants import MP4_EXTS, SKIP_DIRS
 from .discovery import (
@@ -34,6 +35,7 @@ from .util import die, fmt_time, norm, pmap, safe_name
 
 if TYPE_CHECKING:
     from .audible import Lookup
+    from .catalogs import OtherLookup
     from .discovery import Track
     from .encode import AudioPlan
     from .options import Options
@@ -57,6 +59,7 @@ class BookPlan:
     cover_track: Path | None = None
     cover_url: str | None = None
     lookup: Lookup | None = None
+    other_lookup: OtherLookup | None = None  # LibriVox and Open Library, when Audible lacks it
     filled: list[str] = field(default_factory=list)
     credits: Credits | None = None
     notes: list[str] = field(default_factory=list)
@@ -190,7 +193,7 @@ def plan_book(
     if (
         args.lookup
         or args.asin
-        or titles_spec.startswith("gutenberg")
+        or titles_spec.startswith(("gutenberg", "librivox"))
         or titles_spec == "audible"
         or args.chapters == "audible"
         or args.cover_source == "online"
@@ -202,6 +205,7 @@ def plan_book(
     notes: list[str] = []
     credits = None
     lk: Lookup | None = None
+    other: OtherLookup | None = None
     filled: list[str] = []
     if args.lookup or args.asin:
         if args.listen and not args.asin:
@@ -216,6 +220,13 @@ def plan_book(
             filled = apply_lookup(lk, meta, extra, explicit, tracks[0].tags)
         except OSError as e:  # network errors; the conversion doesn't need them
             warn(f"online lookup failed ({e}); using local metadata only")
+        if lk and not lk.work:  # not sold by Audible: a public-domain recording?
+            try:
+                other = lookup_elsewhere(meta, total)
+                filled += apply_elsewhere(other, meta, extra, explicit, tracks[0].tags)
+                notes += other.notes
+            except (OSError, ValueError) as e:
+                warn(f"LibriVox and Open Library lookup failed ({e})")
 
     # ---- chapters
     per_file = file_chapter_titles(
@@ -266,7 +277,7 @@ def plan_book(
                 "to fit this recording"
             )
     else:
-        starts, titles = list(file_starts), list(per_file)
+        starts, titles = list(file_starts), list[str | None](per_file)
 
     words = None
     if titles_spec == "narration":
@@ -276,6 +287,7 @@ def plan_book(
     elif titles_spec:
         named: list[str] = []
         source = ""
+        section_secs: list[float] = []
         try:
             if titles_spec == "audible":
                 if audnexus:
@@ -285,13 +297,18 @@ def plan_book(
                     ]
                     source = f"Audible {asin}"
             elif titles_spec.startswith("gutenberg"):
-                named, words, source = gutenberg_titles(titles_spec, meta)
+                spec = titles_spec
+                if spec == "gutenberg" and other and other.recording and other.recording.gutenberg:
+                    spec = f"gutenberg:{other.recording.gutenberg}"  # the text LibriVox read
+                named, words, source = gutenberg_titles(spec, meta)
+            elif titles_spec.startswith("librivox"):
+                named, section_secs, source = librivox_titles(titles_spec, meta, total, other)
             else:
                 path = Path(titles_spec).expanduser()
                 if not path.is_file():
                     die(
                         f"--chapter-titles: {titles_spec} is neither a file nor one of "
-                        "gutenberg[:ID], audible, narration"
+                        "gutenberg[:ID], librivox[:ID], audible, narration"
                     )
                 named = [
                     ln.strip() for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()
@@ -312,6 +329,10 @@ def plan_book(
             if words and len(words) > 2:
                 r = statistics.correlation(words, lengths)
                 msg += f" (chapter lengths vs. word counts: r = {r:.3f}"
+                msg += "; low, so check that they line up)" if r < 0.9 else ")"
+            elif len(section_secs) > 2 and len(set(section_secs)) > 1:
+                r = statistics.correlation(section_secs, lengths)
+                msg += f" (chapter lengths vs. its sections': r = {r:.3f}"
                 msg += "; low, so check that they line up)" if r < 0.9 else ")"
             notes.append(msg)
     named_titles = [t or f"Chapter {i}" for i, t in enumerate(titles, 1)]
@@ -338,6 +359,16 @@ def plan_book(
         cover_url = largest_image(lk.edition)
         if cover_url:
             cover = cover_track = None
+    elif (
+        not args.cover
+        and other
+        and other.work
+        and other.work.cover_url
+        and args.cover_source != "local"
+        and (args.cover_source == "online" or (cover is None and cover_track is None))
+    ):
+        cover_url = other.work.cover_url
+        cover = cover_track = None
 
     add_sort_tags(meta, extra)
     output, replaces = output_for(d, meta, extra, args)
@@ -369,6 +400,7 @@ def plan_book(
         cover_track=cover_track,
         cover_url=cover_url,
         lookup=lk,
+        other_lookup=other,
         filled=filled,
         credits=credits,
         notes=notes,
@@ -422,8 +454,16 @@ def print_plan(plan: BookPlan) -> None:
                 "          Narrator/publisher/description need --asin; see -n --lookup "
                 "in a terminal to pick one."
             )
+        elif plan.other_lookup and (plan.other_lookup.recording or plan.other_lookup.work):
+            result(
+                f"Online:   not on Audible; found {plan.other_lookup.found}; "
+                f"filled: {', '.join(plan.filled) or 'nothing new'}"
+            )
         else:
-            result(f"Online:   {lk.reason}")
+            result(
+                f"Online:   {lk.reason}"
+                + (", nor on LibriVox or Open Library" if plan.other_lookup else "")
+            )
     result(f"Audio:    {plan.audio.summary}")
     result(f"Length:   {fmt_time(plan.total)} in {len(plan.chapters)} chapters\n")
     shown = {

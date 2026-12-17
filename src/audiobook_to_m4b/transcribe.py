@@ -1,8 +1,10 @@
-"""Transcription with OpenAI Whisper: opening credits and chapter headings read aloud."""
+"""Transcription with Whisper (mlx-whisper or OpenAI's): opening credits and
+chapter headings read aloud."""
 
 import json
+import os
 import re
-import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, override
@@ -11,12 +13,19 @@ lazy import statistics
 lazy import tempfile
 
 from .discovery import timeline_position
+from .media import find_whisper, is_mlx_whisper, script_python
 from .output import note, say
 from .util import die, pmap, run
 
 if TYPE_CHECKING:
     from .discovery import Track
     from .options import Options
+
+
+INSTALL_WHISPER = (
+    "on Apple Silicon `uv tool install mlx-whisper`; elsewhere `brew install openai-whisper` "
+    "or `uv tool install openai-whisper`"
+)
 
 
 @dataclass
@@ -34,7 +43,78 @@ class Clip:
 
 
 def whisper_exe(args: Options) -> str | None:
-    return shutil.which(args.whisper or "whisper")
+    return find_whisper(args.whisper)
+
+
+def whisper_model(args: Options, exe: str) -> str:
+    """The model asked for, else the default for this Whisper: mlx-whisper
+    runs small.en, which mishears less than base.en, in less time than
+    OpenAI's whisper takes over base.en on the CPU."""
+    return args.whisper_model or ("small.en" if is_mlx_whisper(exe) else "base.en")
+
+
+def mlx_repo(model: str) -> str:
+    """mlx-whisper's model for a name such as small.en: mlx-community's
+    conversion. A Hugging Face repo ("org/name") or a folder is used as is."""
+    if "/" in model or Path(model).expanduser().exists():
+        return model
+    return f"mlx-community/whisper-{model}-mlx"
+
+
+def model_cached(model: str, *, mlx: bool) -> bool:
+    """Whether the model is on disk already (else the first run downloads it)."""
+    if not mlx:
+        return Path(f"~/.cache/whisper/{model}.pt").expanduser().exists()
+    repo = mlx_repo(model)
+    if Path(repo).expanduser().exists():
+        return True  # a folder: nothing to download
+    hub = os.environ.get("HF_HUB_CACHE") or str(
+        Path(os.environ.get("HF_HOME") or "~/.cache/huggingface") / "hub"
+    )
+    return (Path(hub).expanduser() / ("models--" + repo.replace("/", "--"))).is_dir()
+
+
+def openai_whisper_cmd(exe: str, wavs: list[Path], model: str, outdir: Path) -> list[str]:
+    """OpenAI's whisper over wavs, writing outdir/<stem>.json for each."""
+    cmd = [exe, *map(str, wavs), "--model", model, "--output_format", "json"]
+    cmd += ["--output_dir", str(outdir), "--word_timestamps", "True"]
+    cmd += ["--fp16", "False", "--verbose", "False"]
+    if model.endswith(".en"):
+        cmd += ["--language", "en"]
+    return cmd
+
+
+# Run by the Python that mlx_whisper runs with: its command, given several
+# files, writes every transcript under the first one's name, and given them
+# one at a time loads the model again for each.
+MLX_SCRIPT = """
+import json, pathlib, sys
+import mlx_whisper
+repo, language, outdir, *wavs = sys.argv[1:]
+for wav in wavs:
+    r = mlx_whisper.transcribe(
+        wav, path_or_hf_repo=repo, word_timestamps=True, language=language or None
+    )
+    out = pathlib.Path(outdir, pathlib.Path(wav).stem + ".json")
+    out.write_text(json.dumps({"segments": r["segments"]}, default=float), encoding="utf-8")
+"""
+
+
+def mlx_transcribe(
+    exe: str, wavs: list[Path], model: str, outdir: Path
+) -> subprocess.CompletedProcess[str]:
+    """mlx-whisper over wavs, writing outdir/<stem>.json for each."""
+    repo = mlx_repo(model)
+    language = "en" if model.removesuffix("-mlx").endswith(".en") else ""
+    if python := script_python(Path(exe)):
+        return run([*python, "-c", MLX_SCRIPT, repo, language, str(outdir), *map(str, wavs)])
+    # Its interpreter can't be seen (a wrapper script): the command, a file at a time.
+    cmd = [exe, "--model", repo, "--output-format", "json", "--output-dir", str(outdir)]
+    cmd += ["--word-timestamps", "True", "--verbose", "False"]
+    if language:
+        cmd += ["--language", language]
+    outs = [run([*cmd, str(w)]) for w in wavs]
+    return next((o for o in outs if o.returncode != 0), outs[-1])
 
 
 def detect_silence(
@@ -107,32 +187,17 @@ def transcribe(wavs: list[Path], args: Options, outdir: Path) -> list[Clip]:
     """Word-timed transcripts of short clips, plus the pauses in each clip."""
     exe = whisper_exe(args)
     if not exe:
-        die("transcription needs OpenAI Whisper's `whisper` command (brew install openai-whisper)")
-    model = args.whisper_model
-    cached = Path(f"~/.cache/whisper/{model}.pt").expanduser().exists()
+        die(f"transcription needs Whisper: {INSTALL_WHISPER}")
+    model = whisper_model(args, exe)
+    mlx = is_mlx_whisper(exe)
     say(
-        f"Transcribing {len(wavs)} clip(s) with Whisper ({model})"
-        f"{'' if cached else ', downloading the model first'} ..."
+        f"Transcribing {len(wavs)} clip(s) with {'mlx-whisper' if mlx else 'Whisper'} ({model})"
+        f"{'' if model_cached(model, mlx=mlx) else ', downloading the model first'} ..."
     )
-    cmd = [
-        exe,
-        *map(str, wavs),
-        "--model",
-        model,
-        "--output_format",
-        "json",
-        "--output_dir",
-        str(outdir),
-        "--word_timestamps",
-        "True",
-        "--fp16",
-        "False",
-        "--verbose",
-        "False",
-    ]
-    if model.endswith(".en"):
-        cmd += ["--language", "en"]
-    out = run(cmd)
+    if mlx:
+        out = mlx_transcribe(exe, wavs, model, outdir)
+    else:
+        out = run(openai_whisper_cmd(exe, wavs, model, outdir))
     pauses = pmap(lambda w: detect_silence(w, -40, 0.45), wavs)
     clips: list[Clip] = []
     for wav, ps in zip(wavs, pauses):
@@ -207,10 +272,7 @@ def listen_to_credits(
     tracks: list[Track], file_starts: list[float], args: Options
 ) -> Credits | None:
     if not whisper_exe(args):
-        note(
-            "install OpenAI Whisper (brew install openai-whisper) to match editions by "
-            "their opening credits"
-        )
+        note(f"install Whisper ({INSTALL_WHISPER}) to match editions by their opening credits")
         return None
     with tempfile.TemporaryDirectory(prefix="m4b-credits-") as tmp:
         wav = extract_clip(tracks, file_starts, 0.0, 60.0, Path(tmp) / "credits.wav")
@@ -384,6 +446,13 @@ class SpokenHeading:
         return f"{base}: {self.title}" if self.title else base
 
 
+def number_span(words: list[Word], j: int) -> int:
+    """How many words from words[j] on may make a chapter's number: two
+    ("Twenty one"), or one when Whisper ended a sentence after the first
+    ("Twenty. One Last Chance" is chapter 20, not 21)."""
+    return 1 if j < len(words) and re.search(r"[.!?:;,]$", words[j].text) else 2
+
+
 def parse_spoken_heading(clip: Clip, *, anywhere: bool = False) -> SpokenHeading | None:
     """'Chapter 16. Most Remarkable.' -> Chapter 16: Most Remarkable.
 
@@ -397,7 +466,7 @@ def parse_spoken_heading(clip: Clip, *, anywhere: bool = False) -> SpokenHeading
     for i in range(limit):
         tok = toks[i]
         if tok in _LABELLED and not (anywhere and tok == "book"):
-            num, used = spoken_number(toks[i + 1 : i + 3])
+            num, used = spoken_number(toks[i + 1 : i + 1 + number_span(words, i + 1)])
             if num is None:
                 continue
             label, j = _LABELLED[tok], i + 1 + used
@@ -436,7 +505,7 @@ def bare_number_heading(clip: Clip, expect: int) -> SpokenHeading | None:
     """'Four. The Apes.': a heading whose "Chapter" Whisper didn't write down."""
     toks = [re.sub(r"[^\w'-]", "", w.text.lower()) for w in clip.words[:4]]
     for i in range(min(2, len(toks))):
-        num, used = spoken_number(toks[i : i + 2])
+        num, used = spoken_number(toks[i : i + number_span(clip.words, i)])
         if num == expect:
             return SpokenHeading("Chapter", num, spoken_title(clip.words[i + used :], clip.pauses))
     return None

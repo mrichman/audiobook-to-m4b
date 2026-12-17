@@ -520,7 +520,7 @@ def library_titles(books: list[LibBook]) -> dict[str, set[Path]]:
     book folders that carry it in a tag, a group or a folder name."""
     out: dict[str, set[Path]] = {}
     for b in books:
-        names = [b.folder.name]
+        names: list[str | None] = [b.folder.name]
         for g in b.groups:
             i = b.info.get(g.files[0], {}) if g.files else {}
             names += [g.title, i.get("album"), i.get("title")]

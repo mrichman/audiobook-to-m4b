@@ -10,6 +10,7 @@ tested from a description of the files, without FFmpeg or real audio.
 import functools
 import json
 import re
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -89,9 +90,26 @@ def ffmpeg_version() -> tuple[int, int] | None:
     return (int(m[1]), int(m[2])) if m else None
 
 
-def whisper_version(exe: Path) -> str | None:
-    """openai-whisper's version, asked of the Python its command runs with
-    (the command has no --version); None if that isn't plain to see."""
+# Whisper commands, best first: mlx-whisper runs on Apple Silicon's GPU, several
+# times faster than OpenAI's on the CPU; both give the same word-timed JSON.
+WHISPER_COMMANDS = ("mlx_whisper", "whisper")
+
+
+def find_whisper(command: str | None = None) -> str | None:
+    """The Whisper command to run: the one asked for (--whisper), else the
+    first of WHISPER_COMMANDS on PATH."""
+    if command:
+        return shutil.which(command)
+    return next((exe for c in WHISPER_COMMANDS if (exe := shutil.which(c))), None)
+
+
+def is_mlx_whisper(exe: str | Path) -> bool:
+    return "mlx" in Path(exe).name.casefold()
+
+
+def script_python(exe: Path) -> list[str] | None:
+    """The interpreter a Python command's #! line runs it with (with any
+    arguments there); None if it isn't plain to see."""
     try:
         with exe.open("rb") as f:
             first = f.readline(300).decode("utf-8", "replace").strip()
@@ -99,6 +117,16 @@ def whisper_version(exe: Path) -> str | None:
         return None
     if not first.startswith("#!") or "python" not in first:
         return None
-    python = first[2:].split()
-    out = run([*python, "-c", "import importlib.metadata as m; print(m.version('openai-whisper'))"])
+    return first[2:].split()
+
+
+def whisper_version(exe: Path) -> str | None:
+    """mlx-whisper's or openai-whisper's version, asked of the Python its
+    command runs with (neither command has --version); None if that isn't
+    plain to see."""
+    python = script_python(exe)
+    if python is None:
+        return None
+    dist = "mlx-whisper" if is_mlx_whisper(exe) else "openai-whisper"
+    out = run([*python, "-c", f"import importlib.metadata as m; print(m.version({dist!r}))"])
     return out.stdout.strip() if out.returncode == 0 and out.stdout.strip() else None

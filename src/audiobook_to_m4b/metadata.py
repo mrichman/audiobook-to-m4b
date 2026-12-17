@@ -35,7 +35,7 @@ UNABRIDGED_RE = re.compile(
 # and Empire", "The Expanse #3: Abaddon's Gate". Only with a bracket, a
 # keyword or a leading zero: "Apollo 13 - ..." or "Catch-22: ..." are titles.
 SERIES_TITLE_RE = re.compile(
-    r"^(?P<series>.*?[A-Za-z].*?)[\s,_]*"
+    r"^(?P<series>.*?[^\W\d_].*?)[\s,_]*"
     r"(?:\[(?P<b>\d{1,3}(?:\.\d)?)\]\s*[-:–—.]?"
     r"|(?:#|\b(?:book|bk\.?|vol(?:ume)?\.?|no\.)\s*)(?P<k>\d{1,3}(?:\.\d)?|[IVXLC]+)\b\s*[-:–—.]"
     r"|(?P<z>0\d{1,2}(?:\.\d)?)\s*[-:–—.])"
@@ -57,7 +57,7 @@ def split_series_title(title: str, author: str = "") -> tuple[str, str | None, s
         first_author = norm(re.split(r"\s*(?:,|;|&|\band\b)\s*", head)[0])
         if first_author in (norm(author), norm(author.rsplit(maxsplit=1)[-1])):
             series = rest.strip()
-    if len(re.findall(r"[A-Za-z]", series)) < 3:  # "F01 - Foundation"
+    if len(re.findall(r"[^\W\d_]", series)) < 3:  # "F01 - Foundation"; letters of any alphabet
         return title, None, None
     num = m["b"] or m["k"] or m["z"]
     if num and not num[0].isdigit():
@@ -115,6 +115,16 @@ def read_mp4_extras(path: Path) -> dict[str, str]:
     return {k: v for k, v in out.items() if v}
 
 
+def folder_author_title(name: str) -> tuple[str | None, str | None]:
+    """(author, title) from an "Author - Title" folder name; (None, None) for
+    one that isn't. The author ends at the first spaced dash: "Arthur C.
+    Clarke - 2001 - A Space Odyssey" is Clarke's "2001 - A Space Odyssey"."""
+    m = re.match(r"^(.+?)\s+-\s+(.+)$", name)
+    if not m:
+        return None, None
+    return m.group(1).strip(), m.group(2).strip()
+
+
 def build_metadata(
     tracks: list[Track], d: Path, args: Options
 ) -> tuple[dict[str, str], dict[str, str]]:
@@ -122,11 +132,7 @@ def build_metadata(
     t = tracks[0].tags
     atoms = read_mp4_extras(tracks[0].path) if tracks[0].path.suffix.lower() in MP4_EXTS else {}
 
-    # "Author - Title" style folder names as a fallback.
-    dir_author = dir_title = None
-    m = re.match(r"^(.+?)\s+-\s+(.+)$", d.name)
-    if m:
-        dir_author, dir_title = m.group(1).strip(), m.group(2).strip()
+    dir_author, dir_title = folder_author_title(d.name)  # a fallback for missing tags
 
     title = args.title or first(t, "album") or dir_title or d.name
     if args.strip_part:  # merging the parts of a split book

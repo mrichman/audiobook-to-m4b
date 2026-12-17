@@ -25,6 +25,11 @@ jobs:
       - run: uv run --frozen ruff check
       - run: uv run --frozen ruff format --check
       - run: uv run --frozen basedpyright
+      # A second type checker that infers differently; it reports on the pull
+      # request but doesn't fail the build until it has proved itself.
+      - name: Check types with ty (not yet required)
+        continue-on-error: true
+        run: uv run --frozen ty check --output-format github
       - name: Tests that need no FFmpeg
         run: uv run --frozen pytest -m "not ffmpeg"
       - name: Audit the workflows (zizmor)

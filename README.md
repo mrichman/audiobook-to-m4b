@@ -39,15 +39,20 @@ Audiobookshelf library and fix what it finds.
   (`--audio copy`): 9.0 writes uneven timestamps, and 8.0 and 7.1 write a file
   whose length is wrong, which the checks then refuse. The program warns at
   startup when `--audio copy` runs with an FFmpeg older than 9.1.
-- Optional: [OpenAI Whisper](https://github.com/openai/whisper) (the `whisper`
-  command), for `--chapter-titles narration` and for matching an Audible edition
-  by its opening credits. Its model is downloaded on first use.
+- Optional: Whisper, for `--chapter-titles narration` and for matching an
+  Audible edition by its opening credits. On Apple Silicon,
+  [mlx-whisper](https://github.com/ml-explore/mlx-examples/tree/main/whisper)
+  (the `mlx_whisper` command) runs on the GPU, several times faster than
+  [OpenAI Whisper](https://github.com/openai/whisper) (`whisper`) on the CPU,
+  so it's used first when both are installed, with the `small.en` model, which
+  mishears less than OpenAI's default `base.en`. The model is downloaded on
+  first use.
 
 On macOS with Homebrew:
 
 ```sh
 brew install uv ffmpeg
-brew install openai-whisper   # optional
+uv tool install mlx-whisper   # optional, Apple Silicon (or: brew install openai-whisper)
 ```
 
 ## Install
@@ -220,6 +225,9 @@ audiobook-to-m4b . --asin B0143R3LJM         # use one specific Audible edition
 audiobook-to-m4b . --chapters silence --chapter-titles gutenberg
 audiobook-to-m4b . --chapters silence --chapter-titles narration
 audiobook-to-m4b . --chapters audible --chapter-titles audible --lookup
+audiobook-to-m4b . --lookup --chapter-titles librivox   # a LibriVox recording
+audiobook-to-m4b Book.m4b --chapters-out ch.txt  # edit ch.txt, then:
+audiobook-to-m4b Book.m4b --chapters-in ch.txt   # new chapters, same audio
 audiobook-to-m4b . --audio aac -b 64k        # smaller, lossy
 audiobook-to-m4b ~/Downloads --batch --lookup --report
 audiobook-to-m4b /Volumes/Audiobooks --audit                               # report only
@@ -261,7 +269,10 @@ your recording and snapped to pauses.
 ### Chapter titles (`--chapter-titles`)
 
 - A text file with one title per line
-- `gutenberg`: the book's text from Project Gutenberg
+- `gutenberg`: the book's text from Project Gutenberg (with `--lookup`, the
+  text a LibriVox recording was read from)
+- `librivox`: the section titles of the book's LibriVox recording (or
+  `librivox:ID` for a given one)
 - `audible`: the Audible edition's titles
 - `narration`: transcribe each chapter's opening with Whisper and take the
   heading the narrator reads ("Chapter 15. The Forest God")
@@ -269,6 +280,24 @@ your recording and snapped to pauses.
 Titles are used only if their count matches the chapters. Titles taken from file
 tags lose the part every file shares, so "The Stormlight Archive [01] The Way Of
 Kings [01-01]" becomes "Chapter 1".
+
+### Editing an `.m4b`'s chapters
+
+To fix a misheard or wrong title, or move a chapter's start, without building
+the book again:
+
+```sh
+audiobook-to-m4b "Tarzan of the Apes.m4b" --chapters-out chapters.txt
+# edit chapters.txt: one chapter a line, its start and its title
+#   0:00:00 Opening Credits
+#   0:00:41.250 Chapter 1: Out to Sea
+audiobook-to-m4b "Tarzan of the Apes.m4b" --chapters-in chapters.txt -n  # see the changes
+audiobook-to-m4b "Tarzan of the Apes.m4b" --chapters-in chapters.txt
+```
+
+The file is rewritten as `--fill` does it: the audio is copied, not re-encoded,
+and checked to be unchanged. Give the `.m4b` or the folder holding it. Add
+`--abs-scan` to set the new chapters in Audiobookshelf too.
 
 ### Metadata
 
@@ -289,6 +318,12 @@ Sort tags are written so "The X" files under X and authors under their last name
 - An edition confirmed by the credits, picked or named replaces your tags (they
   can be wrong). One matched by tags only fills gaps. Command-line options
   always win.
+- For a book Audible doesn't sell, such as a public-domain recording, it asks
+  [LibriVox](https://librivox.org/) and [Open Library](https://openlibrary.org/)
+  instead. A LibriVox recording of the same length gives the readers (as
+  narrator) and "LibriVox" as publisher; any recording of the book gives its
+  description and genre; Open Library gives the full author name, the year it
+  was first published, and a cover if you have none. These only fill gaps.
 
 ### Checks
 
@@ -312,7 +347,10 @@ skipped.
   Audiobookshelf.
 - `--abs-scan` asks Audiobookshelf to rescan afterwards, then sets each rebuilt
   book's chapters there to match the new file (Audiobookshelf otherwise keeps
-  the chapter list it stored before).
+  the chapter list it stored before), and its narrator, publisher, series and
+  ASIN, which Audiobookshelf doesn't read from an `.m4b` or keeps from before.
+  The description is sent only where Audiobookshelf has none.
+  `--no-abs-sync-chapters` and `--no-abs-sync-details` leave them alone.
 - `--archive-sources` moves the source files away after a verified build.
 - `--jobs N` builds N books at once, writing each book's output to a log and
   showing an ETA. A book that would leave less than `--min-free` GB free waits
@@ -379,8 +417,10 @@ audiobook-to-m4b /Volumes/Audiobooks --json | jq '.summary.problems'
 
 Each of these turns on `--audit`. Replaced files go to `_replaced/` in the
 library, which Audiobookshelf ignores. With `--abs-scan`, moved, merged and
-deduplicated books keep their listening progress and bookmarks. Use `-n` first
-to see what would change.
+deduplicated books keep their listening progress and bookmarks, and a book
+`--organize` moves keeps what was edited in Audiobookshelf (title, authors,
+narrators, series, description, tags and the rest), which a scan of its new
+folder would otherwise lose. Use `-n` first to see what would change.
 
 Nothing is deleted, so you can always go back, and `_replaced/` grows until you
 empty it:
@@ -452,15 +492,23 @@ cd audiobook-to-m4b
 uv sync                       # creates .venv with the package and dev tools
 uv run audiobook-to-m4b --help
 uv run pytest                 # needs ffmpeg; makes its own test audio
-uv run pytest -m "not ffmpeg" # the tests that need no FFmpeg, in under a second
+uv run pytest -m "not ffmpeg" # the tests that need no FFmpeg, in about a second
 uv run ruff check
 uv run ruff format
 uv run basedpyright          # type check
+uv run ty check               # a second type checker (CI reports it, doesn't require it yet)
 ```
 
 The tests generate short tones and covers with FFmpeg and don't touch the
 network. They run in parallel on every core (pytest-xdist); add `-n0` to run
 them in one process, for `pdb` or `-s`.
+
+`tests/test_properties.py` tests the parsers of names and text (folder names,
+series and part numbers, chapter headings, timestamps, the changelog) with
+[Hypothesis](https://hypothesis.readthedocs.io/), which tries 100 inputs for
+each property; `--hypothesis-profile thorough` tries 5,000. Coverage counts
+branches, and `just cov` (and the Docker test stage that CI runs) fails if it
+drops below `fail_under` in `pyproject.toml`: raise that as tests are added.
 
 A test that runs ffmpeg, ffprobe or Whisper must be marked
 `@pytest.mark.ffmpeg`; one that isn't fails if it tries. Everything above the
@@ -475,11 +523,11 @@ recipes (`just` lists them all):
 
 | Recipe | Does |
 | --- | --- |
-| `just check` | everything CI runs: lint, type check, workflow audit (zizmor), tests |
+| `just check` | everything CI runs: lint, type checks (basedpyright, then ty), workflow audit (zizmor), tests |
 | `just fmt` | fixes what ruff can, and formats |
 | `just test ARGS` | the tests; arguments go to pytest, e.g. `just test -k parts -n0` |
 | `just test-fast` | only the tests that need no FFmpeg |
-| `just cov` | the tests with coverage: missing lines in the terminal, the full report in `htmlcov/` |
+| `just cov` | the tests with branch coverage: missing lines in the terminal, the full report in `htmlcov/`; fails below `fail_under` |
 | `just run ARGS` | the program from this checkout |
 | `just sample-library DIR` | a fake library and downloads folder to try it on (below) |
 | `just release X.Y.Z` | sets the version, commits and tags it (see Releasing below) |
@@ -559,10 +607,12 @@ src/audiobook_to_m4b/
   parts.py           one long book encoded in pieces on several cores
   verify.py          checks on a finished build
   chapters.py        chapter starts: files, markers, silences, Audible
+  chapter_list.py    --chapters-out and --chapters-in: an .m4b's chapters as text
   metadata.py        tags, titles, sort names, MP4 atoms
   discovery.py       finding a book's audio files and cover
-  transcribe.py      Whisper: opening credits and spoken chapter headings
+  transcribe.py      Whisper (mlx-whisper or OpenAI's): opening credits and spoken headings
   audible.py         Audible catalog and Audnexus
+  catalogs.py        LibriVox and Open Library, for books Audible doesn't sell
   gutenberg.py       chapter titles from Project Gutenberg
   audiobookshelf.py  Audiobookshelf API
   report.py          --report

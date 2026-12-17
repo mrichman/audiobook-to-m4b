@@ -207,3 +207,42 @@ def test_scan_after_a_build(
     assert fake.calls("POST", "/api/libraries/lib1/scan")
     assert len(fake.item_at("Ann Lee/Sky")["media"]["chapters"]) == 2
     assert "chapters updated to match the file (2)" in capsys.readouterr().err
+
+
+def test_scan_after_a_build_sends_the_details(
+    run_main: RunMain,
+    tmp_path: Path,
+    make_tone: MakeTone,
+    fake_abs: StartAbs,
+    capsys: pytest.CaptureFixture[str],
+):
+    """Audiobookshelf reads no publisher, series or ASIN from an .m4b, and
+    keeps the narrator it stored when the book is rebuilt: they're sent."""
+    root = tmp_path / "Audiobooks"
+    root.mkdir()
+    fake = fake_abs(root)
+    src = tmp_path / "Ann Lee - Sky"
+    src.mkdir()
+    for n in (1, 2):  # the ASIN from a tag: --asin would look the book up on Audible
+        make_tone(src / f"{n:02} Chapter {n}.mp3", "1", 6, extra=["-metadata", "asin=B000SKY"])
+    out = root / "Ann Lee" / "Sky" / "Sky.m4b"
+    details = ["--publisher", "Sky Audio", "--series", "Sky Saga", "--series-part", "2"]
+    details += ["--narrator", "Kate Reading", "--cover-source", "local"]
+    assert run_main(str(src), "-o", str(out), *details, *fake.args()) == 0
+    meta = fake.item_at("Ann Lee/Sky")["media"]["metadata"]
+    assert meta["publisher"] == "Sky Audio" and meta["asin"] == "B000SKY"
+    assert meta["series"] == [{"name": "Sky Saga", "sequence": "2"}]
+    assert meta["narrators"] == ["Kate Reading"]  # the scan read it: not sent
+    assert "'Sky' publisher, series, ASIN set from the file" in capsys.readouterr().err
+
+    # Rebuilt with another narrator: the server keeps the one it stored.
+    argv = [str(src), "-o", str(out), "-f", *details, "--narrator", "Michael Kramer"]
+    assert run_main(*argv, *fake.args()) == 0
+    assert fake.item_at("Ann Lee/Sky")["media"]["metadata"]["narrators"] == ["Michael Kramer"]
+    assert "'Sky' narrator set from the file" in capsys.readouterr().err
+
+    # Asked not to: nothing sent.
+    fake.log.clear()
+    argv[-1] = "Somebody Else"
+    assert run_main(*argv, *fake.args(), "--no-abs-sync-details") == 0
+    assert not fake.calls("PATCH", "/api/items/")

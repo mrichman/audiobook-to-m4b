@@ -49,7 +49,7 @@ COPY CHANGELOG.md ./
 COPY man ./man
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked \
-    && uv run --no-sync pytest -p no:cacheprovider
+    && uv run --no-sync pytest -p no:cacheprovider --cov --cov-report=term
 
 # The image: the program, Python and FFmpeg.
 FROM base AS app

@@ -14,6 +14,23 @@ The package and images carry signed build attestations
 
 ### Added
 
+- `--chapters-out FILE` writes an `.m4b`'s chapters as `0:12:34 Title` lines,
+  and `--chapters-in FILE` puts edited ones back without touching the audio
+  (checked unchanged); with `--abs-scan`, Audiobookshelf gets them too.
+- `--lookup` turns to LibriVox and Open Library for a book Audible doesn't
+  sell: the readers of a LibriVox recording of the same length, the full
+  author, the year, the description and genre, and a cover if there's none.
+  `--chapter-titles librivox[:ID]` takes chapter titles from a recording's
+  sections, and `--chapter-titles gutenberg` finds the text LibriVox read.
+- On Apple Silicon, mlx-whisper (`uv tool install mlx-whisper`) is used for
+  transcription when it's installed, several times faster than OpenAI's
+  Whisper on the CPU, and with the `small.en` model by default, which
+  mishears less.
+- `--abs-scan` also sets a new book's narrator, publisher, series and ASIN in
+  Audiobookshelf (which reads no publisher or ASIN from an `.m4b`, and keeps
+  what it stored for a book it knew), and its description where there's none;
+  `--no-abs-sync-details` leaves them alone. A book `--organize` moves keeps
+  what was edited in Audiobookshelf.
 - `--completion bash|zsh|fish|tcsh|powershell` prints a shell completion
   script covering every option and its choices.
 - A man page, `man/audiobook-to-m4b.1`, also attached to each release.
@@ -45,6 +62,10 @@ The package and images carry signed build attestations
 
 ### Fixed
 
+- A chapter heading read as "Chapter Twenty. One Last Chance" was taken for
+  chapter 21, "Last Chance".
+- A title that leads with a series named in another alphabet ("Été [01]
+  ...") wasn't split into title and series.
 - Parts of a book in a series folder (`Author/Series/Title CD1`) were merged
   into the series folder itself.
 - `--dedupe --abs-scan` stopped with an error when a removed copy had

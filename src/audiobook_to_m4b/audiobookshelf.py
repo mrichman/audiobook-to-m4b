@@ -1,7 +1,8 @@
-"""Audiobookshelf: scanning, finding items and syncing chapters."""
+"""Audiobookshelf: scanning, finding items, and syncing chapters and details."""
 
 import json
 import os
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,9 +13,10 @@ lazy import urllib.error
 lazy import urllib.parse
 
 from .constants import LIBRARY_ARCHIVE
+from .metadata import read_mp4_extras
 from .net import http_get, http_json
 from .output import say, warn
-from .util import json_obj, run
+from .util import json_obj, norm, run
 
 if TYPE_CHECKING:
     from .options import Options
@@ -118,9 +120,8 @@ def abs_connect(args: Options, outputs: list[Path]) -> AbsServer | None:
     return AbsServer(url, hdr, lib)
 
 
-def file_chapters(path: Path) -> tuple[str, list[dict[str, Any]]]:
-    """A file's title tag and chapters, as Audiobookshelf stores them."""
-    info = json.loads(
+def probe_book(path: Path) -> dict[str, Any]:
+    return json.loads(
         run(
             [
                 "ffprobe",
@@ -135,6 +136,13 @@ def file_chapters(path: Path) -> tuple[str, list[dict[str, Any]]]:
         ).stdout
         or "{}"
     )
+
+
+def file_chapters(
+    path: Path, info: dict[str, Any] | None = None
+) -> tuple[str, list[dict[str, Any]]]:
+    """A file's title tag and chapters, as Audiobookshelf stores them."""
+    info = probe_book(path) if info is None else info
     title = json_obj(json_obj(info, "format"), "tags").get("title") or path.stem
     chapters = [
         {
@@ -146,6 +154,52 @@ def file_chapters(path: Path) -> tuple[str, list[dict[str, Any]]]:
         for i, c in enumerate(info.get("chapters", []))
     ]
     return title, chapters
+
+
+def file_details(path: Path, info: dict[str, Any]) -> dict[str, Any]:
+    """The narrators, publisher, series, description and ASIN a file's tags
+    give, as Audiobookshelf's book metadata holds them."""
+    tags = {k.lower(): v for k, v in json_obj(json_obj(info, "format"), "tags").items()}
+    atoms = read_mp4_extras(path)
+    out: dict[str, Any] = {}
+    if narrator := atoms.get("narrator") or tags.get("composer"):
+        out["narrators"] = [n for n in re.split(r"\s*[,;&]\s*|\s+and\s+", narrator) if n]
+    if atoms.get("publisher"):
+        out["publisher"] = atoms["publisher"]
+    if atoms.get("series"):
+        out["series"] = {"name": atoms["series"], "sequence": atoms.get("series_part") or ""}
+    if description := (tags.get("description") or tags.get("synopsis") or "").strip():
+        out["description"] = description
+    if atoms.get("asin"):
+        out["asin"] = atoms["asin"]
+    return out
+
+
+def details_update(stored: dict[str, Any], details: dict[str, Any]) -> dict[str, Any]:
+    """What to change in Audiobookshelf's metadata for a book so that it
+    says what the file says. The narrators, publisher, series and ASIN are
+    the file's (it was just written, from the sources and any lookup); its
+    description only fills an empty one, as one Audiobookshelf matched may
+    read better. The book stays in any other series it was put in."""
+    out: dict[str, Any] = {}
+    narrators: list[str] = stored.get("narrators") or []
+    if (n := details.get("narrators")) and list(map(norm, narrators)) != list(map(norm, n)):
+        out["narrators"] = n
+    for key in ("publisher", "asin"):
+        if (v := details.get(key)) and (stored.get(key) or "").strip() != v:
+            out[key] = v
+    if (v := details.get("description")) and not (stored.get("description") or "").strip():
+        out["description"] = v
+    if s := details.get("series"):
+        have: list[dict[str, Any]] = stored.get("series") or []
+        same = [x for x in have if norm(x.get("name")) == norm(s["name"])]
+        if not same or (same[0].get("sequence") or "") != s["sequence"]:
+            out["series"] = [
+                {"name": x.get("name"), "sequence": x.get("sequence") or ""}
+                for x in have
+                if x not in same
+            ] + [s]
+    return out
 
 
 def abs_item_for(srv: AbsServer, path: Path, title: str) -> dict[str, Any] | None:
@@ -208,33 +262,116 @@ def chapters_match(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> bool:
 
 
 def abs_sync_chapters(srv: AbsServer, outputs: list[Path], timeout: float = 300) -> None:
-    """Make Audiobookshelf's chapters match each new file.
+    """Make Audiobookshelf's chapters match each new file."""
+    abs_sync_files(srv, outputs, chapters=True, details=False, timeout=timeout)
 
-    Audiobookshelf keeps the chapter list it stored for a book it already
-    knows, even when a scan picks up a new file; this replaces it.
+
+def abs_sync_files(
+    srv: AbsServer,
+    outputs: list[Path],
+    *,
+    chapters: bool = True,
+    details: bool = True,
+    timeout: float = 300,
+) -> None:
+    """Make Audiobookshelf's chapters, and its narrators, publisher, series,
+    description and ASIN (details_update), match each new file.
+
+    Audiobookshelf keeps what it stored for a book it already knows, even
+    when a scan picks up a new file, and reads no publisher or ASIN from an
+    .m4b's tags; this sends them, once a scan has found the file.
     """
-    pending = {p: file_chapters(p) for p in outputs if p.exists()}
+    pending: dict[Path, tuple[str, list[dict[str, Any]], dict[str, Any]]] = {}
+    for p in outputs:
+        if p.exists():
+            info = probe_book(p)
+            pending[p] = (*file_chapters(p, info), file_details(p, info) if details else {})
     deadline = time.monotonic() + timeout
     while pending:
-        for path, (title, chapters) in list(pending.items()):
+        for path, (title, file_chs, facts) in list(pending.items()):
             item = abs_item_for(srv, path, title)
             if item is None or item.get("stale"):
                 continue  # not scanned yet
             del pending[path]
-            if chapters_match(item["media"].get("chapters") or [], chapters):
-                say(f"Audiobookshelf: {title!r} chapters already match")
-                continue
-            srv.post(f"/api/items/{item['id']}/chapters", {"chapters": chapters})
-            say(f"Audiobookshelf: {title!r} chapters updated to match the file ({len(chapters)})")
+            if chapters:
+                if chapters_match(item["media"].get("chapters") or [], file_chs):
+                    say(f"Audiobookshelf: {title!r} chapters already match")
+                else:
+                    srv.post(f"/api/items/{item['id']}/chapters", {"chapters": file_chs})
+                    say(
+                        f"Audiobookshelf: {title!r} chapters updated to match the file "
+                        f"({len(file_chs)})"
+                    )
+            if change := details_update(json_obj(item["media"], "metadata"), facts):
+                srv.request("PATCH", f"/api/items/{item['id']}/media", {"metadata": change})
+                names = ", ".join(v for k, v in DETAIL_NAMES.items() if k in change)
+                say(f"Audiobookshelf: {title!r} {names} set from the file")
         if pending and time.monotonic() > deadline:
             warn(
                 "Audiobookshelf hasn't picked up "
-                + ", ".join(t for t, _ in pending.values())
-                + " yet; its chapters weren't checked"
+                + ", ".join(t for t, _, _ in pending.values())
+                + " yet; its chapters and details weren't checked"
             )
             return
         if pending:
             time.sleep(5)
+
+
+# A book's metadata in Audiobookshelf, which may have been edited there.
+BOOK_FIELDS = (
+    "title",
+    "subtitle",
+    "authors",
+    "narrators",
+    "series",
+    "genres",
+    "publishedYear",
+    "publisher",
+    "description",
+    "isbn",
+    "asin",
+    "language",
+    "explicit",
+    "abridged",
+)
+
+
+def plain_field(key: str, value: Any) -> Any:  # noqa: ANN401 -- any JSON value
+    """A metadata value as an update sends it: authors and series by name
+    (their ids belong to the library, not the item)."""
+    if key not in ("authors", "series"):
+        return value
+    entries: list[dict[str, Any]] = value or []
+    if key == "authors":
+        return [{"name": a.get("name")} for a in entries]
+    return [{"name": x.get("name"), "sequence": x.get("sequence") or ""} for x in entries]
+
+
+def carried_details(old_media: dict[str, Any], new_media: dict[str, Any]) -> dict[str, Any]:
+    """An update giving a moved book's new entry what its old one held: the
+    new entry is read afresh from the files, so edits made in Audiobookshelf
+    would be lost. Empty when there's nothing to change."""
+    old, new = json_obj(old_media, "metadata"), json_obj(new_media, "metadata")
+    meta = {
+        k: plain_field(k, old[k])
+        for k in BOOK_FIELDS
+        if old.get(k) not in (None, "", []) and plain_field(k, old[k]) != plain_field(k, new.get(k))
+    }
+    body: dict[str, Any] = {"metadata": meta} if meta else {}
+    if (tags := old_media.get("tags")) and tags != new_media.get("tags"):
+        body["tags"] = tags
+    return body
+
+
+DETAIL_NAMES = frozendict(
+    {  # pyright: ignore[reportCallIssue]
+        "narrators": "narrator",
+        "publisher": "publisher",
+        "series": "series",
+        "description": "description",
+        "asin": "ASIN",
+    }
+)
 
 
 def abs_forget_archived(srv: AbsServer, settle: float = 20) -> None:
@@ -280,8 +417,13 @@ def abs_scan(args: Options, outputs: list[Path]) -> None:
         return
     if abs_step("starting a scan", srv.post, f"/api/libraries/{srv.library['id']}/scan"):
         say(f"Audiobookshelf: scanning library {srv.library.get('name')!r}")
-    if args.abs_sync_chapters:
-        abs_step("matching chapters", abs_sync_chapters, srv, outputs)
+    if args.abs_sync_chapters or args.abs_sync_details:
+        abs_step(
+            "matching chapters and details",
+            lambda: abs_sync_files(
+                srv, outputs, chapters=args.abs_sync_chapters, details=args.abs_sync_details
+            ),
+        )
     abs_step("removing entries for archived files", abs_forget_archived, srv)
 
 

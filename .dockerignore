@@ -10,3 +10,4 @@ dist
 .githooks
 htmlcov
 .coverage
+.hypothesis

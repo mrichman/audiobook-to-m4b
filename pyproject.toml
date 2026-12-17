@@ -89,20 +89,26 @@ markers = [
 
 [tool.coverage.run]
 source = ["audiobook_to_m4b"]
+branch = true  # both ways of each if, not only each line
 
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
+# The suite's coverage, rounded down: a change that lowers it fails `just cov`
+# and the Docker test stage. Raise it as tests are added.
+fail_under = 77
 
 [dependency-groups]
 dev = [
     "argparse-manpage>=4.8",
     "basedpyright>=1.40.2",
     "check-wheel-contents>=0.6.3",
+    "hypothesis>=6.177.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.9.0",
     "ruff>=0.17.7",
+    "ty>=1.4.0",
     "zensical>=0.1.6",
     "zizmor>=1.33.1",
 ]
@@ -127,3 +133,12 @@ reportUnusedParameter = false  # fixtures requested for what they do; fakes matc
 reportPrivateUsage = false  # tests look inside
 reportUnknownLambdaType = false  # stand-in lambdas handed to monkeypatch.setattr and patch_all,
 reportUnknownArgumentType = false  # ... which take any value
+
+# Astral's ty, a second opinion beside basedpyright: they infer types
+# differently, so what one misses the other may find. In CI it doesn't fail
+# the build yet (see BACKLOG.md); `just typecheck` runs both.
+[tool.ty.src]
+include = ["src", "tests", "scripts"]
+
+[tool.ty.environment]
+python-version = "3.15"

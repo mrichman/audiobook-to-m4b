@@ -5,7 +5,7 @@ import threading
 from typing import Any, TextIO
 
 ROUTE = threading.local()  # .log: the open log file of the build in this thread
-builds_at_once = 1  # set by run_jobs (--jobs); read as routing.builds_at_once
+builds_at_once: int = 1  # set by run_jobs (--jobs); read as routing.builds_at_once
 
 
 class _RoutedBytes:

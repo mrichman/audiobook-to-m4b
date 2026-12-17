@@ -7,19 +7,7 @@ The order weighs what an item is worth against what it costs. Changes that
 catch whole classes of bugs come first. Then features, most asked-for first.
 Internal cleanups whose payoff is mostly for future changes come last.
 
-1. Tests that measure themselves.
-   Seen: line coverage is 78% and nothing stops it falling.
-   Plan: branch coverage, and a `fail_under` in pyproject.toml set to the
-   current figure and raised as it grows. Hypothesis property tests for the
-   pure parsers: folder names ("Author - Title", series and part numbers),
-   chapter-heading detection, part numbering, timestamps and the changelog.
-
-2. A second type checker.
-   basedpyright passes in its recommended mode, tests included. Run Astral's
-   ty next to it in CI, non-blocking at first: the two infer differently,
-   and what one misses the other may find.
-
-3. Audible .aa/.aax input.
+1. Audible .aa/.aax input.
    Seen: Larry Niven/Ringworld holds only Ringworld_MP332_seetothepee.aa,
    invisible to audiobook-to-m4b and to Audiobookshelf.
    Plan: activation_bytes = "xxxxxxxx" in the config file; add .aa/.aax to
@@ -28,63 +16,45 @@ Internal cleanups whose payoff is mostly for future changes come last.
    is). Without the setting, report them in the audit as "needs activation
    bytes".
 
-4. Edit an existing .m4b's chapters.
-   Fixing one misheard or wrong title today means rebuilding the book.
-   Plan: --chapters-out FILE writes "0:12:34 Title" lines; --chapters-in
-   FILE applies them with rewrite_mp4() (as --fill does: audio copied and
-   checked unchanged).
-
-5. Push more to Audiobookshelf after a scan: narrator, publisher, series,
-   description and ASIN (--fill already sends covers and authors). It keeps
-   the details it stored (it shows no publisher for books written here), and
-   a book moved by --organize loses any edits made in Audiobookshelf, which
-   could be copied from the old entry to the new one.
-
-6. Merge books split across files in one folder ("Revelation Space, Part
+2. Merge books split across files in one folder ("Revelation Space, Part
    1/2.m4b"); split folders are already merged by --audit --fix all.
 
-7. Metadata and chapter titles for books Audible doesn't sell.
-   --lookup only knows Audible, so public-domain and other recordings get
-   nothing.
-   Plan: LibriVox's API (a recording's sections, with titles, which pairs
-   with the Gutenberg support) and Open Library (author, year, cover), used
-   when Audible has no match.
-
-8. Remember per-folder durations and silence results in STATE_DIR so a dry
+3. Remember per-folder durations and silence results in STATE_DIR so a dry
    run followed by a real run doesn't decode twice.
 
-9. Faster transcription on Apple Silicon (mlx-whisper or whisper.cpp) instead
-   of CPU-only openai-whisper, which took ~8 min for Tarzan's 28 chapter
-   openings; that would make small.en, which mishears less, the default.
+4. Correct misheard narration titles against the book's text when one is
+   available ("The White Aip" -> "The White Ape").
 
-10. Correct misheard narration titles against the book's text when one is
-    available ("The White Aip" -> "The White Ape").
+5. Watch a downloads folder for new audiobook folders: build, verify, copy
+   to the library, scan, sync chapters, archive the sources, and notify
+   (--notify). On the NAS a scheduled task running --batch --quiet every hour
+   covers most of it, since finished and failed books are skipped.
 
-11. Watch a downloads folder for new audiobook folders: build, verify, copy
-    to the library, scan, sync chapters, archive the sources, and notify
-    (--notify). On the NAS a scheduled task running --batch --quiet every hour
-    covers most of it, since finished and failed books are skipped.
+6. Split the largest functions.
+   Seen: ruff's size limits (PLR0911-PLR0917: returns, branches, arguments,
+   statements) are off in pyproject.toml because 37 places exceed them;
+   plan_book, run_library and the interactive flows are the biggest.
+   Plan: when a change touches one, pull its steps into named functions, and
+   turn the limits on for each module as it passes.
 
-12. Split the largest functions.
-    Seen: ruff's size limits (PLR0911-PLR0917: returns, branches, arguments,
-    statements) are off in pyproject.toml because 37 places exceed them;
-    plan_book, run_library and the interactive flows are the biggest.
-    Plan: when a change touches one, pull its steps into named functions, and
-    turn the limits on for each module as it passes.
+7. More of FFmpeg behind media.py.
+   Probing already is (tests describe files with fake_media). Silence
+   detection, loudness and the post-build checks still call ffmpeg directly,
+   so the logic that reads their output (chapter starts from silences, the
+   verify step's decisions) can only be tested on real audio. Move each call
+   into media.py with a parsed result, and test the parsing on canned ffmpeg
+   output.
 
-13. More of FFmpeg behind media.py.
-    Probing already is (tests describe files with fake_media). Silence
-    detection, loudness and the post-build checks still call ffmpeg directly,
-    so the logic that reads their output (chapter starts from silences, the
-    verify step's decisions) can only be tested on real audio. Move each call
-    into media.py with a parsed result, and test the parsing on canned ffmpeg
-    output.
+8. Make ty required in CI.
+   It runs beside basedpyright but doesn't fail the build. Once it has gone a
+   while without a false alarm, drop `continue-on-error` from its CI step and
+   the `-` before it in the justfile's `typecheck` recipe.
 
-14. Mutation testing, now and then.
-    Run mutmut on chapters.py, parts.py and verify.py to find code the tests
-    run but don't check. Not in CI: it takes too long.
+9. Mutation testing, now and then.
+   Run mutmut on chapters.py, parts.py and verify.py to find code the tests
+   run but don't check. Not in CI: it takes too long.
 
-15. Decide which Python versions to support.
+10. Decide which Python versions to support.
     It needs 3.15 (lazy imports, frozendict). That's fine for a command
     installed with `uv tool`, which fetches Python, but 3.13+ would let it run
     on a stock Debian or Ubuntu Python, at the cost of those features.

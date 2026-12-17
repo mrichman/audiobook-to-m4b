@@ -32,9 +32,10 @@ lint:
     uv run ruff check
     uv run ruff format --check
 
-# Check types
+# Check types with basedpyright, then with ty (reported, not yet required)
 typecheck:
     uv run basedpyright
+    -uv run ty check
 
 # Fix lint findings that can be fixed automatically, and format
 fmt:

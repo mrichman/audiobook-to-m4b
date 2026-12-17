@@ -8,7 +8,7 @@ lazy import time
 
 lazy import truststore
 
-from ..audiobookshelf import abs_connect, abs_forget_archived, abs_step, abs_sync_chapters
+from ..audiobookshelf import abs_connect, abs_forget_archived, abs_step, abs_sync_files
 from ..jobs import Job, newest_mtime, notify, print_failures, run_jobs, space_needed
 from ..library.audit import (
     PROBLEMS,
@@ -212,9 +212,16 @@ def run_library(root: Path, args: Options) -> int:
         if fills:
             abs_step("updating filled covers and chapters", abs_after_fill, srv, fills)
         filled = {f.file for f in fills}
-        if [w for w in written if w not in filled] and args.abs_sync_chapters:
+        rebuilt = [w for w in written if w not in filled]
+        if rebuilt and (args.abs_sync_chapters or args.abs_sync_details):
             abs_step(
-                "matching chapters", abs_sync_chapters, srv, [w for w in written if w not in filled]
+                "matching chapters and details",
+                lambda: abs_sync_files(
+                    srv,
+                    rebuilt,
+                    chapters=args.abs_sync_chapters,
+                    details=args.abs_sync_details,
+                ),
             )
         abs_step("removing entries for archived files", abs_forget_archived, srv)
     elif (moves or written or deduped) and not args.dry_run and not args.abs_scan:

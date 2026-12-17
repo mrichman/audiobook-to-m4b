@@ -26,7 +26,7 @@ class ExitCode(IntEnum):
 
 
 # --quiet: only warnings, errors and what was done; nothing when nothing was.
-quiet = False
+quiet: bool = False
 
 # --debug (or AUDIOBOOK_TO_M4B_DEBUG=1): show every external command it runs.
 debug = bool(os.environ.get("AUDIOBOOK_TO_M4B_DEBUG"))

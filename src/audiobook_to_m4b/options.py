@@ -14,7 +14,7 @@ import shtab
 
 from .audible import AUDIBLE_DOMAINS
 from .constants import CONFIG_PATH, DEFAULT_ARCHIVE, LIBRARY_ARCHIVE, STATE_DIR
-from .media import ffmpeg_release, whisper_version
+from .media import ffmpeg_release, find_whisper, is_mlx_whisper, whisper_version
 from .output import warn
 
 
@@ -76,6 +76,8 @@ class Options:
     silence_db: float
     silence_min: float
     chapter_titles: str | None
+    chapters_out: str | None
+    chapters_in: str | None
     # metadata
     title: str | None
     author: str | None
@@ -97,10 +99,11 @@ class Options:
     region: str
     listen: bool
     whisper: str | None
-    whisper_model: str
+    whisper_model: str | None
     # Audiobookshelf
     abs_scan: bool
     abs_sync_chapters: bool
+    abs_sync_details: bool
     abs_url: str | None
     abs_token: str | None
     abs_library: str | None
@@ -122,8 +125,9 @@ def version_report(whisper: str | None = None) -> str:
     lines += [f"{t}: not found on PATH" for t in ("ffmpeg", "ffprobe") if not shutil.which(t)]
     if exe := shutil.which("ffmpeg"):
         lines.append(f"FFmpeg {ffmpeg_release() or '(version unknown)'} ({exe})")
-    if exe := shutil.which(whisper or "whisper"):
-        lines.append(f"Whisper {whisper_version(Path(exe)) or '(version unknown)'} ({exe})")
+    if exe := find_whisper(whisper):
+        name = "mlx-whisper" if is_mlx_whisper(exe) else "Whisper"
+        lines.append(f"{name} {whisper_version(Path(exe)) or '(version unknown)'} ({exe})")
     else:
         lines.append("Whisper: not found (needed for --chapter-titles narration)")
     return "\n".join(lines)
@@ -146,21 +150,32 @@ class VersionAction(argparse.Action):
         parser.exit()
 
 
+def completes(action: argparse.Action, kind: object) -> None:
+    """What --completion offers for an option's value (shtab.FILE or
+    shtab.DIRECTORY). Action has no such field; shtab reads it by name."""
+    vars(action)["complete"] = kind
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="audiobook-to-m4b",
         description="Merge audiobook files in a directory into one chapterized .m4b.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    ap.add_argument(
-        "directory",
-        nargs="?",
-        default=".",
-        help="folder with the audio files (with --batch: a library of folders)",
-    ).complete = shtab.DIRECTORY  # pyright: ignore[reportAttributeAccessIssue]
-    ap.add_argument(
-        "--config", default=str(CONFIG_PATH), help="file with default options"
-    ).complete = shtab.FILE  # pyright: ignore[reportAttributeAccessIssue]
+    completes(
+        ap.add_argument(
+            "directory",
+            nargs="?",
+            default=".",
+            help="folder with the audio files (with --batch: a library of folders; with "
+            "--chapters-in or --chapters-out: an .m4b, or the folder holding it)",
+        ),
+        shtab.DIRECTORY,
+    )
+    completes(
+        ap.add_argument("--config", default=str(CONFIG_PATH), help="file with default options"),
+        shtab.FILE,
+    )
     ap.add_argument("--version", action=VersionAction)
     shtab.add_argument_to(
         ap, ["--completion"], help="print a completion script for this shell, e.g. zsh"
@@ -169,12 +184,14 @@ def build_parser() -> argparse.ArgumentParser:
     next(a for a in ap._actions if a.dest == "completion").default = argparse.SUPPRESS
 
     g = ap.add_argument_group("output")
-    g.add_argument(
-        "-o", "--output", help="output file (default: <dir>/<title>.m4b)"
-    ).complete = shtab.FILE  # pyright: ignore[reportAttributeAccessIssue]
-    g.add_argument(
-        "--output-dir", help="write books here instead of their own folders"
-    ).complete = shtab.DIRECTORY  # pyright: ignore[reportAttributeAccessIssue]
+    completes(
+        g.add_argument("-o", "--output", help="output file (default: <dir>/<title>.m4b)"),
+        shtab.FILE,
+    )
+    completes(
+        g.add_argument("--output-dir", help="write books here instead of their own folders"),
+        shtab.DIRECTORY,
+    )
     g.add_argument(
         "--layout",
         choices=["flat", "author-title", "abs"],
@@ -432,10 +449,31 @@ def build_parser() -> argparse.ArgumentParser:
     )
     g.add_argument(
         "--chapter-titles",
-        metavar="FILE|gutenberg[:ID]|audible|narration",
-        help="titles from a file (one per line), Project Gutenberg's text, the "
-        "Audible edition, or the narrator reading each heading (Whisper). "
-        "Used only if the count matches",
+        metavar="FILE|gutenberg[:ID]|librivox[:ID]|audible|narration",
+        help="titles from a file (one per line), Project Gutenberg's text, a LibriVox "
+        "recording's sections, the Audible edition, or the narrator reading each heading "
+        "(Whisper). Used only if the count matches",
+    )
+    completes(
+        g.add_argument(
+            "--chapters-out",
+            metavar="FILE",
+            help="write the chapters of the .m4b given as DIRECTORY (or the one .m4b in it) "
+            "to FILE ('-' for the screen), a line each: '0:12:34 Title'; edit them and put "
+            "them back with --chapters-in",
+        ),
+        shtab.FILE,
+    )
+    completes(
+        g.add_argument(
+            "--chapters-in",
+            metavar="FILE",
+            help="give the .m4b given as DIRECTORY (or the one .m4b in it) the chapters "
+            "listed in FILE ('-' to read them from standard input), as --chapters-out writes "
+            "them; its audio is copied, not re-encoded, and checked unchanged. With -n, shows "
+            "the changes only; with --abs-scan, Audiobookshelf gets them too",
+        ),
+        shtab.FILE,
     )
 
     g = ap.add_argument_group("metadata")
@@ -454,9 +492,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="drop '(Unabridged)' and the like from the title and file name",
     )
-    g.add_argument(
-        "-c", "--cover", help="cover image (default: image in dir, else embedded art)"
-    ).complete = shtab.FILE  # pyright: ignore[reportAttributeAccessIssue]
+    completes(
+        g.add_argument(
+            "-c", "--cover", help="cover image (default: image in dir, else embedded art)"
+        ),
+        shtab.FILE,
+    )
     g.add_argument(
         "--cover-source",
         choices=["auto", "local", "online"],
@@ -470,7 +511,9 @@ def build_parser() -> argparse.ArgumentParser:
         "-l",
         "--lookup",
         action="store_true",
-        help="fill missing metadata from Audible's catalog (sends the title and author to Audible)",
+        help="fill missing metadata from Audible's catalog, or for a book Audible doesn't "
+        "sell, from LibriVox (its readers, when the running time matches) and Open Library "
+        "(author, year, cover); sends the title and author to them",
     )
     g.add_argument("--asin", help="use this Audible edition's metadata (implies --lookup)")
     g.add_argument(
@@ -494,11 +537,21 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_false",
         help="with --lookup: don't transcribe the opening credits to identify the edition",
     )
+    completes(
+        g.add_argument(
+            "--whisper",
+            help="path to the Whisper command, mlx_whisper or whisper (default: the first on "
+            "PATH; mlx_whisper, on Apple Silicon's GPU, is several times faster)",
+        ),
+        shtab.FILE,
+    )
     g.add_argument(
-        "--whisper", help="path to the whisper command (default: on PATH)"
-    ).complete = shtab.FILE  # pyright: ignore[reportAttributeAccessIssue]
-    g.add_argument(
-        "--whisper-model", default="base.en", help="Whisper model for credits and chapter titles"
+        "--whisper-model",
+        metavar="MODEL",
+        help="Whisper model for credits and chapter titles (default: small.en with "
+        "mlx_whisper, base.en with OpenAI's slower whisper); with mlx_whisper, a name "
+        "such as small.en means mlx-community/whisper-small.en-mlx, or give a Hugging "
+        "Face repo or a folder",
     )
 
     g = ap.add_argument_group("Audiobookshelf")
@@ -513,6 +566,14 @@ def build_parser() -> argparse.ArgumentParser:
         dest="abs_sync_chapters",
         action="store_false",
         help="with --abs-scan: leave Audiobookshelf's stored chapters alone",
+    )
+    g.add_argument(
+        "--no-abs-sync-details",
+        dest="abs_sync_details",
+        action="store_false",
+        help="with --abs-scan: leave the narrator, publisher, series, description and ASIN "
+        "Audiobookshelf stored alone (normally a new book's are set from its file, and the "
+        "description only where it has none)",
     )
     g.add_argument("--abs-url", help="Audiobookshelf server URL")
     g.add_argument("--abs-token", help="API token (or set ABS_TOKEN)")
@@ -599,6 +660,15 @@ def parse_args(argv: list[str] | None = None) -> Options:
         ap.error("--restore or --purge-replaced, not both")
     if args.audit and (args.batch or args.output or args.output_dir):
         ap.error("--audit works on the library in DIRECTORY; drop --batch/-o/--output-dir")
+    if args.chapters_in and args.chapters_out:
+        ap.error("--chapters-in or --chapters-out, not both")
+    if (args.chapters_in or args.chapters_out) and (
+        args.audit or args.batch or args.interactive or args.restore or args.output
+    ):
+        ap.error(
+            "--chapters-in and --chapters-out work on one .m4b on their own: drop --audit, "
+            "--batch, -i, --restore and -o"
+        )
     if args.jobs < 1:
         ap.error("--jobs must be 1 or more")
     return Options(**vars(args))
