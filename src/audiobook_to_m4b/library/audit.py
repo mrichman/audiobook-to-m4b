@@ -24,6 +24,7 @@ from ..library.deep import deep_scan
 from ..library.duplicates import print_duplicates, same_recordings, similar_titles, title_key
 from ..library.fix import SERIES_BOOK_RE
 from ..library.housekeeping import check_leftovers, print_housekeeping
+from ..library.retitle import title_notes
 from ..output import result, say
 from ..probe import audit_probe
 from ..util import (
@@ -84,6 +85,8 @@ class LibBook:
 
     def fixable(self, mode: str = "playback") -> bool:
         """playback: fix only what won't play; all: also merge separate files."""
+        if mode == "tags":
+            return self.has("title-notes")
         codes = ("mp3-in-mp4", "codec", "audible") + (("separate",) if mode == "all" else ())
         if mode == "all" and not self.parts_blocker:
             codes += ("parts",)
@@ -125,6 +128,8 @@ PROBLEMS = {  # code: heading, in the order the audit lists them
     "split": "One book split across folders (Audiobookshelf sees each part as a book; "
     "--fix all merges them)",
     "parts": "One book in numbered .m4b files (Part 1, Part 2, ...); --fix all joins them",
+    "title-notes": "Notes in the title tags ('(Unabridged)', '(62kbps)'); --fix tags takes "
+    "them out in place",
     "video": "Video files, not audio (left out of any .m4b made here)",
     "separate": "Separate audio files rather than one .m4b",
     "no-chapters": "No chapters",
@@ -501,6 +506,8 @@ def audit_library(root: Path, deep: bool = False) -> list[LibBook]:
                 )
     for b in books:
         check_metadata(b, root)
+        if notes := title_notes(b):
+            b.problems.append(("title-notes", notes))
     if deep:
         deep_scan(books)
     return books
@@ -527,6 +534,7 @@ def would(books: list[LibBook], splits: Sequence[Split], hk: Housekeeping | None
         out[f"fix_{mode}"] = len(todo)
         size = sum(b.built_bytes - sum(map(file_size, b.files)) for b in todo)
         out[f"fix_{mode}_extra_bytes"] = max(size, 0)
+    out["fix_tags"] = sum(1 for b in books if b.fixable("tags"))
     out["merge"] = len(mergeable)
     out["merge_folders"] = sum(len(sp.parts) for sp in mergeable)
     out["organize"] = sum(1 for b in books if b.needs_organizing)
@@ -659,6 +667,7 @@ def print_audit(
             f"{what} would rebuild {n} book(s){merged} as one .m4b each, in place, "
             f"needing about {size / 1e9:,.0f} GB more space"
         )
+    result(f"--fix tags would take the notes out of {w['fix_tags']} book(s)' titles, in place")
     result(
         f"--organize would move the books in {w['organize']} folder(s) into folders of their own"
     )

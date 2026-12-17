@@ -115,6 +115,19 @@ def test_clean_title(title: str, clean: str):
 
 
 @pytest.mark.parametrize(
+    ("title", "clean"),
+    [
+        ("Captain's Glory - Abridged", "Captain's Glory - Abridged"),
+        ("Dune [Abridged]", "Dune [Abridged]"),
+        ("Atomic Habits (Unabridged)", "Atomic Habits"),
+        ("Matter (128kbps) - Unabridged", "Matter"),
+    ],
+)
+def test_a_title_to_write_keeps_abridged(title: str, clean: str):
+    assert clean_title(title, abridged=False) == clean
+
+
+@pytest.mark.parametrize(
     ("author", "key"),
     [
         ("Edgar Rice Burroughs", "Burroughs, Edgar Rice"),

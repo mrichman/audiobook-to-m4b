@@ -14,6 +14,13 @@ The package and images carry signed build attestations
 
 ### Added
 
+- `--audit --fix tags` takes notes such as "(Unabridged)" and "(62kbps)" out
+  of `.m4b` and `.m4a` title, album and sort tags in place, without
+  rebuilding (the audio isn't touched, and its length is checked after),
+  and with `--abs-scan` out of the title Audiobookshelf stored. The old
+  values are kept in `retitled.json` in the state folder. The audit reports
+  such books ("title-notes").
+
 - The audit finds books split across numbered files in one folder ("Dune,
   Part I.m4b" to "Part IV.m4b", "Title - 001.m4b" to "- 026.m4b"), and
   `--fix all` joins them into one `.m4b` named for the book, copying the
@@ -70,7 +77,8 @@ The package and images carry signed build attestations
 
 - Books that `--audit --fix` rebuilds or merges get a clean title: no
   "(Unabridged)" or bit rate ("(62kbps)"). `--clean-title` drops bit rates
-  too, and the stray ";" of titles tagged "Dune:; House Atreides".
+  too, and the stray ";" of titles tagged "Dune:; House Atreides", but now
+  keeps "(Abridged)", which says what the recording is.
 
 - What reading a whole file finds (its packets' lengths, and its silences
   when chapters come from them) is remembered in the state folder, so a

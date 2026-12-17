@@ -28,6 +28,12 @@ UNABRIDGED_RE = re.compile(
     r"|[:\-–—]\s*(?:un)?abridged(?:\s+edition)?)\s*$",
     re.IGNORECASE,
 )
+# Only "(Unabridged)": "Abridged" says what the recording is, and stays in a title.
+UNABRIDGED_ONLY_RE = re.compile(
+    r"\s*(?:[\(\[]\s*unabridged(?:\s+edition)?\s*[\)\]]"
+    r"|[:\-–—]\s*unabridged(?:\s+edition)?)\s*$",
+    re.IGNORECASE,
+)
 # A download's bit rate after the title: "Excession (128kbps)", "[64k]".
 BITRATE_RE = re.compile(r"(?i)\s*[\(\[]\s*\d{2,3}\s*k(?:bps|b/s|bit/s)?\s*[\)\]]\s*$")
 
@@ -83,12 +89,14 @@ def without_part(title: str, roman: bool = False) -> str:
     return title
 
 
-def clean_title(title: str) -> str:
+def clean_title(title: str, abridged: bool = True) -> str:
     """The title without notes about the recording or the file: '(Unabridged)',
-    '(62kbps)', and the ';' of a tagger that wrote 'Dune:; House Atreides'."""
+    '(62kbps)', and the ';' of a tagger that wrote 'Dune:; House Atreides'.
+    abridged=False keeps '(Abridged)': for a title to write, not to compare."""
+    notes = UNABRIDGED_RE if abridged else UNABRIDGED_ONLY_RE
     t = re.sub(r"\s*:\s*;\s*", ": ", title)
     while True:
-        shorter = BITRATE_RE.sub("", UNABRIDGED_RE.sub("", t))
+        shorter = BITRATE_RE.sub("", notes.sub("", t))
         if shorter == t:
             break
         t = shorter
@@ -162,7 +170,7 @@ def build_metadata(
     if args.strip_part:  # merging the parts of a split book
         title = without_part(title, roman=len({tr.tags.get("album") for tr in tracks}) > 1)
     if args.clean_title:
-        title = clean_title(title)
+        title = clean_title(title, abridged=False)
     author = (
         args.author
         or first(t, "album_artist", "albumartist", "artist")

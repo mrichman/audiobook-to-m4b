@@ -25,6 +25,7 @@ from ..library.fill import abs_after_fill, run_fill
 from ..library.fix import fix_book
 from ..library.housekeeping import clean_library, housekeeping
 from ..library.organize import abs_capture, abs_carry_over, do_moves, plan_moves
+from ..library.retitle import retitle_abs, run_retitle
 from ..library.splits import (
     abs_capture_split,
     abs_carry_over_split,
@@ -120,13 +121,18 @@ def run_library(root: Path, args: Options) -> int:
         if args.limit:
             merges = merges[: args.limit]
         say(f"\nMerge: {len(merges)} split book(s) to join")
-    if args.fix:
+    building = args.fix in ("playback", "all")
+    retitled: list[Path] = []
+    if args.fix == "tags":
+        retitled, tag_failed = run_retitle(books, root, args.dry_run)
+        failed += tag_failed
+    elif args.fix:
         todo = [b for b in books if b.fixable(args.fix)]
         if args.limit:
             todo = todo[: args.limit]
         say(f"Fix: {len(todo)} book(s) to convert")
 
-    if args.fix and args.dry_run:
+    if building and args.dry_run:
         for n, sp in enumerate(merges, 1):
             say(
                 f"\n=== merge [{n}/{len(merges)}] {sp.dest.relative_to(root)}  <-  "
@@ -150,7 +156,7 @@ def run_library(root: Path, args: Options) -> int:
                 f"  -> about {b.built_bytes / 1e9:.1f} GB"
                 + (", the audio copied as it is" if b.copied else " as ALAC")
             )
-    elif args.fix:
+    elif building:
         started = time.monotonic()
 
         def merge_job(sp: Split) -> Path | None:
@@ -208,7 +214,7 @@ def run_library(root: Path, args: Options) -> int:
         failed += fill_failed
         written += [f.file for f in fills if f.file]
 
-    if srv and (moves or written or cleaned or deduped or fills):
+    if srv and (moves or written or cleaned or deduped or fills or retitled):
         # Each step on its own: one that fails (a request that still times out
         # after retries) doesn't stop the others.
         if abs_step("starting a scan", srv.post, f"/api/libraries/{srv.library['id']}/scan"):
@@ -221,6 +227,8 @@ def run_library(root: Path, args: Options) -> int:
             abs_step("carrying progress over to a kept copy", abs_carry_over_dedupe, srv, d)
         if fills:
             abs_step("updating filled covers and chapters", abs_after_fill, srv, fills)
+        if retitled:
+            abs_step("cleaning titles", retitle_abs, srv, retitled)
         filled = {f.file for f in fills}
         rebuilt = [w for w in written if w not in filled]
         if rebuilt and (args.abs_sync_chapters or args.abs_sync_details):

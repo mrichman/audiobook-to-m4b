@@ -641,6 +641,10 @@ def interactive_audit(root: Path, base: list[str], ap: argparse.ArgumentParser) 
                     "That, and merge books made of separate files and join "
                     "books split across folders",
                 ),
+                (
+                    "tags",
+                    "Only take notes such as '(Unabridged)' out of titles, in place",
+                ),
             ],
             prev.get("fix") or args.fix or "none",
         )

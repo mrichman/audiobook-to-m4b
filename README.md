@@ -320,7 +320,8 @@ folder name, and can be overridden on the command line. A title that leads with
 its series ("The Stormlight Archive [04] Rhythm Of War", "Culture 03 - Use of
 Weapons") is split into title and series tags; `--raw-title` keeps it whole.
 `--clean-title` drops notes about the recording ("(Unabridged)", "(62kbps)");
-books that `--audit --fix` rebuilds always get it.
+books that `--audit --fix` rebuilds always get it. "(Abridged)" stays: it says
+what the recording is.
 Sort tags are written so "The X" files under X and authors under their last name.
 
 `--lookup` fills gaps from Audible's catalog:
@@ -432,13 +433,14 @@ skipped.
 - possible duplicates (the same title, or the same length and a similar title)
 - housekeeping: folders without audio, download leftovers, files from
   interrupted builds, Audible files
-- tags that disagree with the folders or say nothing useful
+- tags that disagree with the folders or say nothing useful, and notes in
+  `.m4b` titles ("(Unabridged)", "(62kbps)") that `--fix tags` takes out
 
 Then, if you ask:
 
 | Option | What it does |
 | --- | --- |
-| `--fix` | Converts books that won't play to ALAC `.m4b` in place. `--fix all` also merges separate files and joins split books, whether split across folders or across numbered files. |
+| `--fix` | Converts books that won't play to ALAC `.m4b` in place. `--fix all` also merges separate files and joins split books, whether split across folders or across numbered files. `--fix tags` only takes notes such as "(Unabridged)" or "(62kbps)" out of `.m4b` title tags, in place, without touching the audio; with `--abs-scan`, out of Audiobookshelf's titles too. The old titles are kept in `retitled.json` in the state folder. |
 | `--organize` | Moves loose books into `Author/Title` folders. |
 | `--clean` | Moves leftovers away (never deletes). Ebooks, documents and your notes stay. |
 | `--dedupe` | Keeps the best copy of each recording and moves the rest to `_replaced/_duplicates/`, asking for each set unless `--yes`. |
@@ -669,7 +671,7 @@ src/audiobook_to_m4b/
   filecache.py       packet lengths and silences remembered between runs
   archive.py, fs.py, probe.py, routing.py, net.py, util.py, constants.py
   library/           --audit and what it can fix: audit, fix, organize,
-                     splits, housekeeping, duplicates, fill
+                     splits, housekeeping, duplicates, fill, retitle
 tests/                      conftest.py: test audio, fake_media, a fake Audiobookshelf
 scripts/sample_library.py   the fake library for trying changes
 scripts/manpage.py          writes man/audiobook-to-m4b.1

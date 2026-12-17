@@ -48,7 +48,7 @@ class Options:
     # library
     audit: bool
     organize: bool
-    fix: Literal["playback", "all"] | None
+    fix: Literal["playback", "all", "tags"] | None
     clean: bool
     dedupe: bool
     yes: bool
@@ -307,13 +307,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--fix",
         nargs="?",
         const="playback",
-        choices=["playback", "all"],
+        choices=["playback", "all", "tags"],
         help="(implies --audit) convert books that won't play on Apple devices to "
         "one ALAC .m4b in place (all: also merge books made of separate "
         "files, which play fine but take 3-5x the space as ALAC, and join "
         "books split across folders such as 'Title CD1'/'Title CD2' or across "
         "numbered .m4b files such as 'Title, Part 1.m4b'/'Part 2.m4b'); the "
-        "old files go to _replaced/ in the library",
+        "old files go to _replaced/ in the library. tags: only take notes such "
+        "as '(Unabridged)' or '(62kbps)' out of title tags, in place, and out "
+        "of Audiobookshelf's titles with --abs-scan",
     )
     g.add_argument(
         "--clean",
@@ -529,7 +531,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument(
         "--clean-title",
         action="store_true",
-        help="drop '(Unabridged)', '(62kbps)' and the like from the title and file name",
+        help="drop '(Unabridged)', '(62kbps)' and the like from the title and file name "
+        "('(Abridged)' stays)",
     )
     completes(
         g.add_argument(
