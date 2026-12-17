@@ -26,6 +26,7 @@ from .fs import builds_locally
 from .net import http_get
 from .output import error, say, warn
 from .routing import ROUTE
+from .state import read_json, update_json
 from .util import BookError, Traced, fmt_span, fmt_time, safe_name
 
 if TYPE_CHECKING:
@@ -68,18 +69,20 @@ def failures_file() -> Path:
 
 
 def load_failures() -> dict[str, dict[str, Any]]:
-    try:
-        return json.loads(failures_file().read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return {}
+    return read_json(failures_file())
 
 
-def save_failures(data: dict[str, dict[str, Any]]) -> None:
-    path = failures_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
-    tmp.replace(path)
+def record_failure(key: str, entry: dict[str, Any] | None) -> None:
+    """Remember a book's failure (None: forget it), leaving other books'
+    entries as they are now, including ones another run added since."""
+
+    def change(data: dict[str, Any]) -> None:
+        if entry is None:
+            data.pop(key, None)
+        else:
+            data[key] = entry
+
+    update_json(failures_file(), change, indent=1, sort_keys=True)
 
 
 def device_free(p: Path) -> tuple[int, int]:
@@ -253,7 +256,8 @@ def run_jobs(
             done_s += j.seconds
             if out:
                 written.append(out)
-            failures.pop(j.key, None)
+            if failures.pop(j.key, None) is not None:
+                record_failure(j.key, None)
             lib_failures.done(j)
             what = f"done in {took}" if out else "nothing to do"
         else:
@@ -264,9 +268,9 @@ def run_jobs(
                     "mtime": j.mtime,
                     "when": time.strftime("%Y-%m-%d %H:%M"),
                 }
+                record_failure(j.key, failures[j.key])
                 lib_failures.failed(j, err, log_of(i, j))
             what = (f"FAILED after {took}: " if lasting else "not started: ") + err.splitlines()[0]
-        save_failures(failures)
         elapsed = time.monotonic() - t0
         if total and done_s:
             # Audio still to build, at the pace so far (in audio seconds per second).

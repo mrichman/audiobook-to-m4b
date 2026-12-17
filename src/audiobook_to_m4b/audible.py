@@ -1,12 +1,11 @@
 """Audible's catalog and Audnexus: editions, metadata, covers and chapters."""
 
-import json
 import re
 import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 lazy import difflib
 lazy import html
 lazy import time
@@ -16,6 +15,7 @@ from .constants import STATE_DIR
 from .metadata import clean_title
 from .net import http_json
 from .output import say
+from .state import read_json, update_json
 from .util import die, is_collection, norm, without_collection
 
 if TYPE_CHECKING:
@@ -368,6 +368,7 @@ def audnexus_chapters(asin: str, region: str) -> dict[str, Any]:
 LOOKUP_CACHE_DAYS = 30
 _lookup_lock = threading.Lock()
 _lookup_cache: dict[str, dict[str, Any]] | None = None
+_lookup_new: set[str] = set()  # keys looked up by this run, not yet saved
 LOOKUP_FIELDS = (
     "asin",
     "title",
@@ -409,10 +410,7 @@ def cached_search(region: str, title: str, author: str) -> list[dict[str, Any]]:
     key = f"{region}|{norm(title)}|{norm(author)}"
     with _lookup_lock:
         if _lookup_cache is None:
-            try:
-                _lookup_cache = json.loads(lookup_cache_file().read_text(encoding="utf-8"))
-            except OSError, ValueError:
-                _lookup_cache = {}
+            _lookup_cache = read_json(lookup_cache_file())
         assert _lookup_cache is not None
         hit = _lookup_cache.get(key)
     # Results saved before languages were kept are looked up again.
@@ -432,16 +430,24 @@ def cached_search(region: str, title: str, author: str) -> list[dict[str, Any]]:
     with _lookup_lock:
         assert _lookup_cache is not None  # loaded above
         _lookup_cache[key] = {"t": time.time(), "products": products}
+        _lookup_new.add(key)
     return products
 
 
 def save_lookup_cache() -> None:
-    if not _lookup_cache:
-        return
-    path = lookup_cache_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Add this run's lookups to the cache file, keeping the newer result
+    where another run looked the same book up meanwhile."""
     with _lookup_lock:
-        data = json.dumps(_lookup_cache)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(data, encoding="utf-8")
-    tmp.replace(path)
+        if not _lookup_cache or not _lookup_new:
+            return
+        new = {k: _lookup_cache[k] for k in _lookup_new}
+        _lookup_new.clear()
+
+    def merge(data: dict[str, Any]) -> None:
+        for k, v in new.items():
+            prev = data.get(k)
+            t = cast("dict[str, Any]", prev).get("t", 0) if isinstance(prev, dict) else 0
+            if t <= v["t"]:
+                data[k] = v
+
+    update_json(lookup_cache_file(), merge)

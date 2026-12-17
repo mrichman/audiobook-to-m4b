@@ -7,7 +7,6 @@ was written). Results are remembered by path, size and modification time, so
 a later run decodes only new or changed files.
 """
 
-import json
 import re
 import threading
 from pathlib import Path
@@ -18,6 +17,7 @@ lazy from concurrent.futures import ThreadPoolExecutor, as_completed
 from ..constants import PROBE_WORKERS, STATE_DIR
 from ..output import say
 from ..probe import audit_probe
+from ..state import read_json, update_json
 from ..util import fmt_span, fmt_time, run
 
 if TYPE_CHECKING:
@@ -34,18 +34,13 @@ def deep_cache_file() -> Path:
 
 
 def load_results() -> dict[str, dict[str, Any]]:
-    try:
-        return json.loads(deep_cache_file().read_text(encoding="utf-8"))
-    except OSError, ValueError:
-        return {}
+    return read_json(deep_cache_file())
 
 
-def save_results(results: dict[str, dict[str, Any]]) -> None:
-    path = deep_cache_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(results), encoding="utf-8")
-    tmp.replace(path)
+def save_results(fresh: dict[str, dict[str, Any]]) -> None:
+    """Add results decoded by this run to the file, beside what other runs
+    saved since this one read it."""
+    update_json(deep_cache_file(), lambda data: data.update(fresh))
 
 
 def decode_check(path: Path) -> dict[str, Any]:
@@ -122,6 +117,7 @@ def deep_scan(books: list[LibBook]) -> None:
         return k, {"size": size, "mtime": mtime, "header": header, **decode_check(f)}
 
     lock = threading.Lock()
+    fresh: dict[str, dict[str, Any]] = {}  # decoded by this run: what's saved
     started = last_save = last_note = time.monotonic()
     done = 0
     try:
@@ -131,7 +127,7 @@ def deep_scan(books: list[LibBook]) -> None:
                 for fut in as_completed(futures):
                     k, r = fut.result()
                     with lock:
-                        results[k] = r
+                        results[k] = fresh[k] = r
                     done += 1
                     now = time.monotonic()
                     if now - last_note >= 30 and done < len(todo):
@@ -139,7 +135,7 @@ def deep_scan(books: list[LibBook]) -> None:
                         say(f"  {done}/{len(todo)} decoded, about {fmt_span(left)} left")
                         last_note = now
                     if now - last_save >= SAVE_EVERY:
-                        save_results(results)
+                        save_results(fresh)
                         last_save = now
             except BaseException:
                 for fut in futures:
@@ -147,7 +143,7 @@ def deep_scan(books: list[LibBook]) -> None:
                 raise
     finally:
         if todo:
-            save_results(results)  # an interrupted scan picks up where it stopped
+            save_results(fresh)  # an interrupted scan picks up where it stopped
 
     for b in books:
         bad: list[str] = []

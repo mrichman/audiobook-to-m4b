@@ -627,6 +627,7 @@ src/audiobook_to_m4b/
   report.py          --report
   batch.py, jobs.py  many books, side by side
   runlock.py         one run at a time per folder
+  state.py           the state folder's JSON files, which runs at once share
   archive.py, fs.py, probe.py, routing.py, net.py, util.py, constants.py
   library/           --audit and what it can fix: audit, fix, organize,
                      splits, housekeeping, duplicates, fill

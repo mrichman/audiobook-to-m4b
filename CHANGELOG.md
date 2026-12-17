@@ -74,6 +74,10 @@ The package and images carry signed build attestations
 
 ### Fixed
 
+- Two runs at once dropped each other's entries in the record of failed
+  books, the Audible lookup cache and the `--deep` results: each read the
+  file when it started and wrote all of it back. Each now adds and removes
+  only its own entries, under a lock the other waits for.
 - `--help` said `(default: True)` for `--no-verify` and the other off
   switches, as if they were on, and named some defaults twice.
 - A chapter heading read as "Chapter Twenty. One Last Chance" was taken for
