@@ -3,6 +3,7 @@
 import importlib
 import io
 import pkgutil
+import shutil
 import subprocess
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -126,9 +127,19 @@ def media_tools_only_when_marked(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A test runs ffmpeg, ffprobe or whisper only if marked ffmpeg, so that
-    `pytest -m "not ffmpeg"` is the suite that needs none of them."""
+    `pytest -m "not ffmpeg"` is the suite that needs none of them. The others
+    see ffmpeg and ffprobe on PATH (as CI's lint job, which has neither,
+    wouldn't), since main() checks for them first; nothing gets to run them."""
     if request.node.get_closest_marker("ffmpeg"):
         return
+    which = shutil.which
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name, *a, **kw: (
+            f"/usr/bin/{name}" if name in ("ffmpeg", "ffprobe") else which(name, *a, **kw)
+        ),
+    )
 
     class Guarded(subprocess.Popen[Any]):
         def __init__(self, args: Any, *a: Any, **kw: Any) -> None:

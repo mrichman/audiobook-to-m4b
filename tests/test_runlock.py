@@ -4,7 +4,6 @@ another run has its folders."""
 import fcntl
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -122,8 +121,7 @@ def test_a_killed_process_leaves_the_folder_free(tmp_path: Path):
 
 @pytest.fixture
 def library(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A library folder, and ffmpeg and ffprobe 'on PATH' (nothing gets to run them)."""
-    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    """A library folder (ffmpeg and ffprobe are 'on PATH': conftest.py)."""
     lib = tmp_path / "library"
     lib.mkdir()
     return lib
