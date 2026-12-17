@@ -78,6 +78,8 @@ The package and images carry signed build attestations
   which can't keep MP3s as they are.
 - Split books whose parts disagree on narrator, author, publisher, album or
   sample rate aren't joined without `--force`.
+- A warning when the config file holds `abs_token` or `activation_bytes`
+  and other users can read it, with the `chmod 600` that fixes it.
 
 ### Changed
 

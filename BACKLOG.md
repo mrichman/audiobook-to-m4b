@@ -25,12 +25,7 @@ Internal cleanups whose payoff is mostly for future changes come last.
    A quick health check of one finished book (damaged frames, cut-off audio,
    loudness, chapter pace, cover size) without auditing the whole library.
 
-5. Warn when the config file holding abs_token can be read by others.
-   Seen: the README's Docker example mounts the config into the container;
-   nothing checks its mode. Plan: on load, if abs_token is set and the file
-   is group- or world-readable, warn with the chmod 600 to run.
-
-6. Test names in both Unicode forms.
+5. Test names in both Unicode forms.
    macOS can hand over decomposed (NFD) names where a Linux NAS stores
    composed (NFC) ones, so "Été" can be two different strings for one
    folder. Names are normalized for some comparisons (collections,
@@ -38,20 +33,20 @@ Internal cleanups whose payoff is mostly for future changes come last.
    that matching Audiobookshelf paths, finding duplicates and split folders
    give the same answer for either form; normalize where they don't.
 
-7. Split the largest functions.
+6. Split the largest functions.
    Seen: ruff's size limits (PLR0911-PLR0917: returns, branches, arguments,
    statements) are off in pyproject.toml because 37 places exceed them;
    plan_book, run_library and the interactive flows are the biggest.
    Plan: when a change touches one, pull its steps into named functions, and
    turn the limits on for each module as it passes.
 
-8. Test interrupting parallel builds.
+7. Test interrupting parallel builds.
     Seen: jobs.py's loop for --jobs > 1 (lines 314-361), including its
     KeyboardInterrupt path, is untested; it's where a Ctrl-C could leave a
     stray ffmpeg or a partial file. Plan: a test with two slow fake jobs,
     interrupted, checking both stop and nothing is left behind.
 
-9. More of FFmpeg behind media.py.
+8. More of FFmpeg behind media.py.
     Probing already is (tests describe files with fake_media). Silence
     detection, loudness and the post-build checks still call ffmpeg directly,
     so the logic that reads their output (chapter starts from silences, the
@@ -59,11 +54,11 @@ Internal cleanups whose payoff is mostly for future changes come last.
     into media.py with a parsed result, and test the parsing on canned ffmpeg
     output.
 
-10. Mutation testing, now and then.
-    Run mutmut on chapters.py, parts.py and verify.py to find code the tests
-    run but don't check. Not in CI: it takes too long.
+9. Mutation testing, now and then.
+   Run mutmut on chapters.py, parts.py and verify.py to find code the tests
+   run but don't check. Not in CI: it takes too long.
 
-11. Decide which Python versions to support.
+10. Decide which Python versions to support.
     It needs 3.15 (lazy imports, frozendict). That's fine for a command
     installed with `uv tool`, which fetches Python, but 3.13+ would let it run
     on a stock Debian or Ubuntu Python, at the cost of those features.

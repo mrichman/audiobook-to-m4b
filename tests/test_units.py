@@ -874,6 +874,38 @@ def test_config_values_are_converted(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
+    ("key", "value"), [("abs_token", "t0ken"), ("activation-bytes", "1a2b3c4d")]
+)
+def test_a_config_holding_a_secret_warns_while_others_can_read_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str, value: str
+):
+    from audiobook_to_m4b.options import parse_args
+
+    cfg = tmp_path / "my config.toml"
+    cfg.write_text(f'{key} = "{value}"\n')
+    cfg.chmod(0o644)
+    parse_args(["x", "--config", str(cfg)])
+    err = capsys.readouterr().err
+    assert f"holds {key}, and other users can read it" in err
+    assert f"`chmod 600 '{cfg}'`" in err  # quoted, for the space
+    cfg.chmod(0o600)
+    parse_args(["x", "--config", str(cfg)])
+    assert capsys.readouterr().err == ""
+
+
+def test_a_config_without_secrets_may_be_readable(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    from audiobook_to_m4b.options import parse_args
+
+    cfg = tmp_path / "c.toml"
+    cfg.write_text('region = "uk"\n')
+    cfg.chmod(0o644)
+    parse_args(["x", "--config", str(cfg)])
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize(
     ("first_line", "version"),
     [
         ("ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers", (9, 1)),

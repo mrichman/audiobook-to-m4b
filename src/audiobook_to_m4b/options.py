@@ -3,7 +3,9 @@
 import argparse
 import platform
 import re
+import shlex
 import shutil
+import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -627,11 +629,16 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+# Settings that are secrets: the config file holding one should be its owner's alone.
+SECRETS = ("abs_token", "activation_bytes")
+
+
 def load_config(path: Path, ap: argparse.ArgumentParser) -> dict[str, Any]:
     if not path.is_file():
         return {}
     with path.open("rb") as fh:
         data = tomllib.load(fh)
+    warn_if_others_can_read(path, [k for k in data if k.replace("-", "_") in SECRETS])
     actions = {a.dest: a for a in ap._actions}
     cfg: dict[str, Any] = {}
     for k, v in data.items():
@@ -644,6 +651,16 @@ def load_config(path: Path, ap: argparse.ArgumentParser) -> dict[str, Any]:
         else:
             warn(f"{path}: unknown option {k!r} ignored")
     return cfg
+
+
+def warn_if_others_can_read(path: Path, secrets: list[str]) -> None:
+    """Warn when the config file holds secrets and its group or everyone can
+    read it, as a file made with the usual umask (022) can."""
+    if secrets and path.stat().st_mode & (stat.S_IRGRP | stat.S_IROTH):
+        warn(
+            f"{path} holds {' and '.join(secrets)}, and other users can read it; "
+            f"`chmod 600 {shlex.quote(str(path))}` keeps it to you"
+        )
 
 
 def config_value(action: argparse.Action, v: Any) -> Any:  # noqa: ANN401 -- any TOML value

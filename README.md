@@ -513,7 +513,9 @@ the setting to fix. Options given on the command line override the file.
 
 Keep secrets such as `abs_token` and `activation_bytes` here rather than on the
 command line, where other users of the computer can see them in the process
-list.
+list. The program warns while other users can read a config file that holds
+one: `chmod 600 ~/.config/audiobook-to-m4b.toml` keeps it to you (the Docker
+example below runs as you, so it can still read it).
 
 The Audiobookshelf API token can be given with `--abs-token` or the `ABS_TOKEN`
 environment variable. Build logs, the record of failed books, the locks
