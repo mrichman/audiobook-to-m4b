@@ -164,6 +164,16 @@ def run_jobs(
 ) -> tuple[list[Path], list[tuple[str, str]]]:
     """Build each job, args.jobs at a time; returns (written, [(name, error)]).
     Failures are also recorded in library/_replaced/_failed/ with their logs."""
+    before = routing.builds_at_once
+    try:
+        return _run_jobs(jobs, args, library)
+    finally:
+        routing.builds_at_once = before  # what runs next has the cores to itself again
+
+
+def _run_jobs(
+    jobs: list[Job], args: Options, library: Path | None
+) -> tuple[list[Path], list[tuple[str, str]]]:
     failures = load_failures()
     lib_failures = LibraryFailures(None if args.dry_run else library)
     if not args.retry_failed:

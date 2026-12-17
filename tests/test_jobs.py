@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from conftest import make_options
 
-from audiobook_to_m4b import encode, jobs
+from audiobook_to_m4b import encode, jobs, routing
 from audiobook_to_m4b.encode import ffmpeg_failure, run_ffmpeg
 from audiobook_to_m4b.jobs import Job, failures_file, run_jobs
 from audiobook_to_m4b.util import BookError
@@ -91,3 +91,4 @@ def test_ctrl_c_stops_every_build_and_leaves_nothing_behind(
     assert not any(p.exists() for p in partials)  # no half-written book
     assert not third_started  # the book still waiting never starts
     assert not failures_file().exists()  # being stopped isn't a failure to remember
+    assert routing.builds_at_once == 1  # stopped or not, later builds get the cores back

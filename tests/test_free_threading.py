@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 from conftest import MODULES, PatchAll, make_options
 
-from audiobook_to_m4b import filecache
+from audiobook_to_m4b import filecache, routing
 from audiobook_to_m4b.audible import cached_search, lookup_cache_file, save_lookup_cache
 from audiobook_to_m4b.jobs import Job, failures_file, run_jobs
 from audiobook_to_m4b.state import read_json
@@ -138,3 +138,4 @@ def test_builds_side_by_side_keep_every_result_and_failure(tmp_path: Path):
     assert sorted(name for name, _ in failed) == sorted(f"Book {n}" for n in range(0, 48, 3))
     record: dict[str, Any] = read_json(failures_file())
     assert set(record) == {str(tmp_path / f"Book {n}") for n in range(0, 48, 3)}
+    assert routing.builds_at_once == 1  # what runs next has the cores to itself
