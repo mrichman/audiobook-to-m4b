@@ -25,7 +25,7 @@ from .metadata import build_metadata, split_series_title
 from .options import build_parser, parse_args
 from .output import ExitCode, error
 from .plan import plan_book, print_plan
-from .routing import Routed
+from .routing import routed_output
 from .runlock import run_lock
 from .transcribe import whisper_exe
 from .util import BookError, die, fmt_bytes, fmt_time, pmap
@@ -613,9 +613,7 @@ def interactive_batch(
             break
         if act == "change":
             continue
-        if final.jobs > 1 and not isinstance(sys.stdout, Routed):
-            sys.stdout, sys.stderr = Routed(sys.stdout), Routed(sys.stderr)
-        with run_lock(root, final):
+        with routed_output(final.jobs > 1), run_lock(root, final):
             written, failed = run_batch(root, final)
         if final.abs_scan and written:
             truststore.inject_into_ssl()

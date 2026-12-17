@@ -22,7 +22,7 @@ from .media import ffmpeg_version
 from .options import parse_args
 from .output import ExitCode, error, say, warn
 from .plan import plan_book, print_plan
-from .routing import Routed
+from .routing import routed_output
 from .runlock import Busy, run_lock
 from .util import COLLECTIONS, BookError
 
@@ -108,10 +108,8 @@ def main(argv: list[str] | None = None) -> int:
             return ExitCode.INTERRUPTED
     written: list[Path] = []
     status = ExitCode.OK
-    if args.jobs > 1 and not args.dry_run:
-        sys.stdout, sys.stderr = Routed(sys.stdout), Routed(sys.stderr)
     try:
-        with run_lock(root, args):
+        with routed_output(args.jobs > 1 and not args.dry_run), run_lock(root, args):
             if args.restore:
                 return run_restore(root, args.restore, args)
             if args.purge_replaced is not None:

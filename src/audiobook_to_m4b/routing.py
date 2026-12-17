@@ -1,7 +1,10 @@
 """Output of builds running side by side (--jobs): each build's thread writes to its own log."""
 
 import re
+import sys
 import threading
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Any, TextIO
 
 ROUTE = threading.local()  # .log: the open log file of the build in this thread
@@ -46,3 +49,18 @@ class Routed:
 
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401 -- whatever the stream has
         return getattr(self.real, name)
+
+
+@contextmanager
+def routed_output(on: bool = True) -> Generator[None]:
+    """sys.stdout and sys.stderr routed (Routed) while builds run side by
+    side, if on and not routed already; the streams there before afterwards."""
+    if not on or isinstance(sys.stdout, Routed):
+        yield
+        return
+    streams = sys.stdout, sys.stderr
+    sys.stdout, sys.stderr = Routed(sys.stdout), Routed(sys.stderr)
+    try:
+        yield
+    finally:
+        sys.stdout, sys.stderr = streams

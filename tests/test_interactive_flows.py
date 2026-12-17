@@ -8,7 +8,6 @@ flow prints as "Same as:" must give exactly the options it runs with.
 """
 
 import shlex
-import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -63,9 +62,6 @@ def dialog(
     patch_all("interactive_tty", lambda: True)
     patch_all("whisper_exe", lambda _args: None)
     monkeypatch.setattr("builtins.input", fake_input)
-    # --jobs swaps the streams for Routed ones; put them back after the test.
-    monkeypatch.setattr(sys, "stdout", sys.stdout)
-    monkeypatch.setattr(sys, "stderr", sys.stderr)
     return d
 
 

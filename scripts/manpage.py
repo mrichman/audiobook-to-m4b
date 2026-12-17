@@ -63,12 +63,19 @@ https://github.com/mrichman/audiobook\-to\-m4b
 
 
 def render() -> str:
+    columns = os.environ.get("COLUMNS")
     os.environ["COLUMNS"] = "80"  # argparse wraps help to the terminal's width
-    page = Manpage(build_parser())
-    page.description = "merge audiobook files into one chapterized .m4b"
-    page.source = "audiobook-to-m4b"
-    page.manual = "User Commands"
-    return str(page).rstrip("\n") + "\n" + EXTRA.lstrip("\n")
+    try:
+        page = Manpage(build_parser())
+        page.description = "merge audiobook files into one chapterized .m4b"
+        page.source = "audiobook-to-m4b"
+        page.manual = "User Commands"
+        return str(page).rstrip("\n") + "\n" + EXTRA.lstrip("\n")
+    finally:  # as it was: the tests render the page in their own process
+        if columns is None:
+            del os.environ["COLUMNS"]
+        else:
+            os.environ["COLUMNS"] = columns
 
 
 def main() -> None:
