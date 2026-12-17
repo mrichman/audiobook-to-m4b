@@ -53,10 +53,12 @@ def ffmpeg_warning(args: Options) -> str | None:
 
 
 def busy(e: Busy, args: Options) -> int:
-    """Another run has the folders. A scheduled --quiet run says nothing: the
-    one still working will report what it does."""
-    if not args.quiet:
-        error(e)
+    """Another run has the folders. A scheduled --quiet run says nothing and
+    exits 0: the one still working will report what it does, and a NAS's task
+    scheduler would report any other status as a failure."""
+    if args.quiet:
+        return ExitCode.OK
+    error(e)
     return ExitCode.BUSY
 
 

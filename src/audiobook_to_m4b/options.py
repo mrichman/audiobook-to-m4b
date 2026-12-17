@@ -311,7 +311,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="(implies --audit) convert books that won't play on Apple devices to "
         "one ALAC .m4b in place (all: also merge books made of separate "
         "files, which play fine but take 3-5x the space as ALAC, and join "
-        "books split across folders such as 'Title CD1'/'Title CD2'); the "
+        "books split across folders such as 'Title CD1'/'Title CD2' or across "
+        "numbered .m4b files such as 'Title, Part 1.m4b'/'Part 2.m4b'); the "
         "old files go to _replaced/ in the library",
     )
     g.add_argument(
@@ -528,7 +529,7 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument(
         "--clean-title",
         action="store_true",
-        help="drop '(Unabridged)' and the like from the title and file name",
+        help="drop '(Unabridged)', '(62kbps)' and the like from the title and file name",
     )
     completes(
         g.add_argument(

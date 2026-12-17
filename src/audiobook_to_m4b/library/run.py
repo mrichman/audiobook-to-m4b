@@ -25,7 +25,13 @@ from ..library.fill import abs_after_fill, run_fill
 from ..library.fix import fix_book
 from ..library.housekeeping import clean_library, housekeeping
 from ..library.organize import abs_capture, abs_carry_over, do_moves, plan_moves
-from ..library.splits import abs_capture_split, abs_carry_over_split, find_splits, merge_split
+from ..library.splits import (
+    abs_capture_split,
+    abs_carry_over_split,
+    find_file_parts,
+    find_splits,
+    merge_split,
+)
 from ..output import ExitCode, error, note, result, say, warn
 from ..probe import audit_probe
 from ..util import BookError, pmap
@@ -46,6 +52,7 @@ def run_library(root: Path, args: Options) -> int:
     if args.deep:
         deep_scan(books)  # after --only: decoding is slow
     splits = find_splits(books, root, force=args.force)
+    find_file_parts(books, force=args.force)
     dupes = find_duplicates(books, root)
     hk = housekeeping(root, args.only)
     if args.json:
@@ -136,10 +143,13 @@ def run_library(root: Path, args: Options) -> int:
                 + "; ".join(
                     PROBLEMS[c].split(":")[0] + (f" ({m})" if m else "")
                     for c, m in b.problems
-                    if c in ("mp3-in-mp4", "codec", "audible", "separate")
+                    if c in ("mp3-in-mp4", "codec", "audible", "separate", "parts")
                 )
             )
-            say(f"  -> about {b.alac_bytes / 1e9:.1f} GB as ALAC")
+            say(
+                f"  -> about {b.built_bytes / 1e9:.1f} GB"
+                + (", the audio copied as it is" if b.copied else " as ALAC")
+            )
     elif args.fix:
         started = time.monotonic()
 

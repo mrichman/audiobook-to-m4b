@@ -15,6 +15,7 @@ from .constants import (
     SKIP_DIRS,
     VIDEO_CODECS,
 )
+from .filecache import remembered
 from .media import packet_ticks, probe_file
 from .util import die, json_obj, natural_key, tags_of
 
@@ -173,7 +174,7 @@ def packet_duration(t: Track) -> float:
     duration_time is rounded to 6 decimals, which drifts by ~70 ms per hour.
     Plain-text output: an hour of MP3 is ~150k packets, too many for JSON.
     """
-    ticks = packet_ticks(t.path)
+    ticks = remembered(t.path, "ticks", lambda: packet_ticks(t.path))
     if ticks is None:
         die(f"ffprobe failed reading packets of {t.path.name}")
     return float(ticks * t.time_base)

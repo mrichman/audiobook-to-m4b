@@ -14,6 +14,15 @@ The package and images carry signed build attestations
 
 ### Added
 
+- The audit finds books split across numbered files in one folder ("Dune,
+  Part I.m4b" to "Part IV.m4b", "Title - 001.m4b" to "- 026.m4b"), and
+  `--fix all` joins them into one `.m4b` named for the book, copying the
+  audio as it is. Names must differ only in numbers counting 1 to N, so a
+  series kept in one folder stays as it is; parts that look like copies, or
+  hold different audio, are never joined, and parts whose tags disagree
+  wait for `--force`. A book kept as one file per chapter ("Race and
+  Culture - 01 - Preface", "- 02 - Ch. 1, A World View") is joined too
+  when each name starts with the book's title.
 - Audible's own files: `.aa` needs nothing extra, and `.aax` opens with the
   account's activation bytes (`activation_bytes` in the config file, or
   `--activation-bytes`), its AAC copied as it is. The audit reports both as
@@ -59,6 +68,15 @@ The package and images carry signed build attestations
 
 ### Changed
 
+- Books that `--audit --fix` rebuilds or merges get a clean title: no
+  "(Unabridged)" or bit rate ("(62kbps)"). `--clean-title` drops bit rates
+  too, and the stray ";" of titles tagged "Dune:; House Atreides".
+
+- What reading a whole file finds (its packets' lengths, and its silences
+  when chapters come from them) is remembered in the state folder, so a
+  `--dry-run` followed by the real run, or a book tried again, reads the
+  audio once. A file that changed since is read again.
+
 - Lookups at Audible, Audnexus, LibriVox, Open Library and Project
   Gutenberg, and cover downloads, are tried again when the server is busy
   (429, 5xx) or the connection fails: after 2, 6 and 18 seconds, or the
@@ -68,7 +86,8 @@ The package and images carry signed build attestations
   a catalog that's down doesn't stall a batch.
 - One run at a time works on a folder: a run that would change files where
   another is working (the same folder, or one inside or above it) exits with
-  the new status 75 and changes nothing, quietly with `--quiet`, so a
+  the new status 75 and changes nothing (with `--quiet`, silently and with
+  status 0, which a NAS's task scheduler won't report as a failure), so a
   scheduled `--batch` that starts before the last one ends leaves it be. Dry
   runs and a plain `--audit` aren't held back.
 - A folder that doesn't exist exits with status 2 (bad usage) rather than 1;
@@ -80,6 +99,13 @@ The package and images carry signed build attestations
 
 ### Fixed
 
+- A book in several files whose split cut a chapter in two (the first
+  file ending in "Part 13", the next beginning with the rest of it) got that
+  chapter twice. Now it's one, where the title is unique on both sides.
+
+- The audit's space estimate for `--fix` priced every book as ALAC, and its
+  summary said each would become ALAC; a book whose AAC or ALAC parts match
+  is copied as it is, so it now counts at its own size.
 - Two runs at once dropped each other's entries in the record of failed
   books, the Audible lookup cache and the `--deep` results: each read the
   file when it started and wrote all of it back. Each now adds and removes

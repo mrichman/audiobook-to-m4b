@@ -28,6 +28,8 @@ UNABRIDGED_RE = re.compile(
     r"|[:\-–—]\s*(?:un)?abridged(?:\s+edition)?)\s*$",
     re.IGNORECASE,
 )
+# A download's bit rate after the title: "Excession (128kbps)", "[64k]".
+BITRATE_RE = re.compile(r"(?i)\s*[\(\[]\s*\d{2,3}\s*k(?:bps|b/s|bit/s)?\s*[\)\]]\s*$")
 
 
 # A series and number in front of the title: "The Stormlight Archive [04]
@@ -67,8 +69,30 @@ def split_series_title(title: str, author: str = "") -> tuple[str, str | None, s
     return m["title"].strip(), series, num
 
 
+# "Dune, Part III", "The Silmarillion - Volume II": a part counted in Roman numerals.
+ROMAN_PART_RE = re.compile(r"(?i)^(?P<base>.*?)[\s_.,-]*(?:part|pt\.?|volume|vol\.?)\s*[ivxlc]+$")
+
+
+def without_part(title: str, roman: bool = False) -> str:
+    """A part's title without its part number: 'Long Road CD2' -> 'Long Road';
+    with roman, also 'Dune, Part III' -> 'Dune'. Roman numerals only when
+    the parts' titles differ: 'The Collected Stories - Vol III' names a book."""
+    for rx in (PART_RE, ROMAN_PART_RE) if roman else (PART_RE,):
+        if (m := rx.match(title)) and (base := m["base"].strip(" _.,-")):
+            return base
+    return title
+
+
 def clean_title(title: str) -> str:
-    return UNABRIDGED_RE.sub("", title).strip() or title
+    """The title without notes about the recording or the file: '(Unabridged)',
+    '(62kbps)', and the ';' of a tagger that wrote 'Dune:; House Atreides'."""
+    t = re.sub(r"\s*:\s*;\s*", ": ", title)
+    while True:
+        shorter = BITRATE_RE.sub("", UNABRIDGED_RE.sub("", t))
+        if shorter == t:
+            break
+        t = shorter
+    return t.strip() or title
 
 
 def sort_title(title: str) -> str:
@@ -136,8 +160,7 @@ def build_metadata(
 
     title = args.title or first(t, "album") or dir_title or d.name
     if args.strip_part:  # merging the parts of a split book
-        m = PART_RE.match(title)
-        title = (m and m["base"].strip(" _.,-")) or title
+        title = without_part(title, roman=len({tr.tags.get("album") for tr in tracks}) > 1)
     if args.clean_title:
         title = clean_title(title)
     author = (

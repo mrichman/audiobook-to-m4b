@@ -30,7 +30,7 @@ Bad options or config file values, or the folder doesn't exist.
 .TP
 .B 75
 Another run is already working on the same folders; nothing was done.
-Try again later.
+Try again later. With \-\-quiet, the status is 0 instead.
 .TP
 .B 130
 Interrupted (Ctrl\-C or SIGTERM); partial files are removed.
@@ -50,7 +50,8 @@ Defaults for any option, by its long name with underscores
 .TP
 .I ~/.local/state/audiobook\-to\-m4b/
 Build logs, the record of failed books, the Audible lookup and
-\-\-deep caches, and in
+\-\-deep caches, each file's packet lengths and silences (so a
+\-\-dry\-run and the real run after it read the audio once), and in
 .IR locks/ ,
 the runs in progress and the folders each is working on.
 .SH SEE ALSO

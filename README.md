@@ -273,7 +273,10 @@ joined without a gap or a click, so one long book uses the whole machine.
 ### Chapters (`--chapters`)
 
 By default there is one chapter per file, or the inputs' own chapter markers when
-they have them (an `.m4b`, or MP3s with ID3 chapters). `silence` splits at long
+they have them (an `.m4b`, or MP3s with ID3 chapters). A chapter that one
+file ends with and the next begins with, under a title no other chapter has
+("Part 13"), is one chapter the split into files cut in two, and is kept as
+one. `silence` splits at long
 gaps in the audio; `audible` uses the Audible edition's chapter list, scaled to
 your recording and snapped to pauses.
 
@@ -316,6 +319,8 @@ Metadata is read from the first file's tags, filled in from an "Author - Title"
 folder name, and can be overridden on the command line. A title that leads with
 its series ("The Stormlight Archive [04] Rhythm Of War", "Culture 03 - Use of
 Weapons") is split into title and series tags; `--raw-title` keeps it whole.
+`--clean-title` drops notes about the recording ("(Unabridged)", "(62kbps)");
+books that `--audit --fix` rebuilds always get it.
 Sort tags are written so "The X" files under X and authors under their last name.
 
 `--lookup` fills gaps from Audible's catalog:
@@ -390,7 +395,8 @@ skipped.
   folder another run is working on (the same one, or one inside or above it)
   exits with status 75 and changes nothing, so a scheduled run that starts
   while the last one is still going leaves it to finish. With `--quiet` it
-  prints nothing. Dry runs and a plain `--audit` aren't held back. The check
+  prints nothing and exits with status 0, since a NAS's task scheduler
+  reports any other status as a failure. Dry runs and a plain `--audit` aren't held back. The check
   covers runs on one computer (or in one container's home folder), not runs
   from two computers on one network share.
 
@@ -407,6 +413,17 @@ skipped.
   tags or audio disagree (another narrator, publisher, album or sample rate)
   may be pieces of different editions, so they aren't joined unless you add
   `--force`.
+- books split across numbered files in one folder ("Dune, Part I.m4b" to
+  "Part IV.m4b", "Title - 01.m4b" to "- 14.m4b"). Only names that are the
+  same but for numbers counting 1, 2, ... N count as parts, so a series
+  kept in one folder ("01. Paul of Dune", "02. The Winds of Dune") is left
+  alone. A book kept as one file per chapter is joined too, when each name
+  starts with the book's title (its album tag) before the number:
+  "Race and Culture - 01 - Preface", "Race and Culture - 02 - Ch. 1". `--fix all` joins the parts into one `.m4b` named for the book,
+  copying AAC or ALAC as it is. The book stays in its folder, where
+  Audiobookshelf already saw one book. Parts in different formats, or two files of one size, length
+  and chapter list (copies, not parts), are never joined; parts whose tags
+  disagree wait for `--force`.
 - damaged files, video files, books without chapters or a good cover. The
   audit only opens each file; `--deep` also decodes every file to the end,
   finding audio that stops short of its length or frames the decoder rejects.
@@ -421,7 +438,7 @@ Then, if you ask:
 
 | Option | What it does |
 | --- | --- |
-| `--fix` | Converts books that won't play to ALAC `.m4b` in place. `--fix all` also merges separate files and joins split books. |
+| `--fix` | Converts books that won't play to ALAC `.m4b` in place. `--fix all` also merges separate files and joins split books, whether split across folders or across numbered files. |
 | `--organize` | Moves loose books into `Author/Title` folders. |
 | `--clean` | Moves leftovers away (never deletes). Ebooks, documents and your notes stay. |
 | `--dedupe` | Keeps the best copy of each recording and moves the rest to `_replaced/_duplicates/`, asking for each set unless `--yes`. |
@@ -495,8 +512,11 @@ command line, where other users of the computer can see them in the process
 list.
 
 The Audiobookshelf API token can be given with `--abs-token` or the `ABS_TOKEN`
-environment variable. Build logs, the record of failed books and the locks
-of runs in progress are kept in `~/.local/state/audiobook-to-m4b/`.
+environment variable. Build logs, the record of failed books, the locks
+of runs in progress, and what reading each file's audio found (its packet
+lengths and silences, so a `--dry-run` and the real run after it read the
+audio once; a file that changed is read again) are kept in
+`~/.local/state/audiobook-to-m4b/`.
 
 ### Exit status
 
@@ -505,7 +525,7 @@ of runs in progress are kept in `~/.local/state/audiobook-to-m4b/`.
 | 0 | done; with `--batch` or `--audit`, every book was |
 | 1 | something couldn't be done: a book or item failed (the others were still done), or `ffmpeg` or `ffprobe` is missing |
 | 2 | bad options or config values, or the folder doesn't exist |
-| 75 | another run is already working on the same folders; nothing was done (try again later) |
+| 75 | another run is already working on the same folders; nothing was done (try again later). With `--quiet`, 0 instead |
 | 130 | interrupted (Ctrl-C or SIGTERM); partial files are removed |
 <!-- --8<-- [end:config] -->
 
@@ -646,6 +666,7 @@ src/audiobook_to_m4b/
   batch.py, jobs.py  many books, side by side
   runlock.py         one run at a time per folder
   state.py           the state folder's JSON files, which runs at once share
+  filecache.py       packet lengths and silences remembered between runs
   archive.py, fs.py, probe.py, routing.py, net.py, util.py, constants.py
   library/           --audit and what it can fix: audit, fix, organize,
                      splits, housekeeping, duplicates, fill

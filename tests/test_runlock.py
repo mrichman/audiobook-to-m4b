@@ -140,15 +140,16 @@ def test_busy_exits_75_and_says_why(
     assert "another run is already working on" in capsys.readouterr().err
 
 
-def test_busy_quiet_prints_nothing(
+def test_busy_quiet_prints_nothing_and_succeeds(
     run_main: RunMain,
     library: Path,
     other_run: list[IO[str]],
     capsys: pytest.CaptureFixture[str],
 ):
-    """The hourly scheduled run that finds the last one still going."""
+    """The hourly scheduled run that finds the last one still going: a NAS
+    scheduler would report any status but 0 as a failure."""
     hold(other_run, library)
-    assert run_main(str(library), "--batch", "--quiet") == ExitCode.BUSY
+    assert run_main(str(library), "--batch", "--quiet") == ExitCode.OK
     assert capsys.readouterr() == ("", "")
 
 

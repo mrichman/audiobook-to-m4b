@@ -1,4 +1,4 @@
-.TH AUDIOBOOK\-TO\-M4B "1" "2026\-12\-16" "audiobook\-to\-m4b" "User Commands"
+.TH AUDIOBOOK\-TO\-M4B "1" "2026\-12\-17" "audiobook\-to\-m4b" "User Commands"
 .SH NAME
 audiobook\-to\-m4b \- merge audiobook files into one chapterized .m4b
 .SH SYNOPSIS
@@ -101,7 +101,8 @@ their progress and bookmarks follow them)
 (implies \-\-audit) convert books that won't play on Apple devices to one ALAC
 .m4b in place (all: also merge books made of separate files, which play fine
 but take 3\-5x the space as ALAC, and join books split across folders such as
-'Title CD1'/'Title CD2'); the old files go to _replaced/ in the library
+'Title CD1'/'Title CD2' or across numbered .m4b files such as 'Title, Part
+1.m4b'/'Part 2.m4b'); the old files go to _replaced/ in the library
 
 .TP
 \fB\-\-clean\fR
@@ -308,7 +309,7 @@ Stormlight Archive [04] Rhythm Of War') into the series tags
 
 .TP
 \fB\-\-clean\-title\fR
-drop '(Unabridged)' and the like from the title and file name
+drop '(Unabridged)', '(62kbps)' and the like from the title and file name
 
 .TP
 \fB\-c\fR \fI\,COVER\/\fR, \fB\-\-cover\fR \fI\,COVER\/\fR
@@ -396,7 +397,7 @@ Bad options or config file values, or the folder doesn't exist.
 .TP
 .B 75
 Another run is already working on the same folders; nothing was done.
-Try again later.
+Try again later. With \-\-quiet, the status is 0 instead.
 .TP
 .B 130
 Interrupted (Ctrl\-C or SIGTERM); partial files are removed.
@@ -416,7 +417,8 @@ Defaults for any option, by its long name with underscores
 .TP
 .I ~/.local/state/audiobook\-to\-m4b/
 Build logs, the record of failed books, the Audible lookup and
-\-\-deep caches, and in
+\-\-deep caches, each file's packet lengths and silences (so a
+\-\-dry\-run and the real run after it read the audio once), and in
 .IR locks/ ,
 the runs in progress and the folders each is working on.
 .SH SEE ALSO

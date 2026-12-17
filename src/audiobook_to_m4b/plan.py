@@ -10,7 +10,7 @@ lazy import statistics
 
 lazy import truststore
 
-from . import output
+from . import filecache, output
 from .archive import library_archive
 from .audible import apply_lookup, audnexus_chapters, largest_image, lookup_online
 from .audible_files import require_key
@@ -155,6 +155,15 @@ def plan_book(
 ) -> BookPlan:
     """Plan the book in folder d (its audio files, or the files given, which
     can sit elsewhere: the parts of a book split across folders)."""
+    try:
+        return _plan_book(d, args, files, cover_dir)
+    finally:
+        filecache.save()  # packet sums and silences, for the next run
+
+
+def _plan_book(
+    d: Path, args: Options, files: list[Path] | None, cover_dir: Path | None
+) -> BookPlan:
     out_arg = Path(args.output).expanduser().resolve() if args.output else None
     files = files or find_audio(d, out_arg)
     if not files:

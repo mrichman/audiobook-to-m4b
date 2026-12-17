@@ -1,7 +1,9 @@
 """Books split across folders, and merging them."""
 
 import contextlib
+import re
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -11,14 +13,17 @@ lazy import urllib.error
 from ..archive import library_archive, move_into
 from ..audiobookshelf import abs_item_for, abs_progress, file_chapters
 from ..build import build_book
-from ..constants import PART_RE
+from ..constants import MP4_EXTS, PART_RE
 from ..discovery import find_audio, is_audio
 from ..library.fix import layout_metadata
+from ..media import probe_file
+from ..metadata import without_part
 from ..output import say, warn
 from ..plan import plan_book, print_plan
-from ..util import fmt_time, is_collection, norm, safe_name
+from ..util import fmt_time, is_collection, json_obj, norm, safe_name
 
 # duplicates imports organize, which imports this module.
+lazy from ..library.audit import Group
 lazy from ..library.duplicates import similar_titles, title_key
 
 if TYPE_CHECKING:
@@ -54,19 +59,24 @@ def holds_audio(d: Path, recursive: bool = False) -> bool:
     return any(x.is_file() and is_audio(x) and "@eaDir" not in x.parts for x in found)
 
 
-def part_facts(b: LibBook) -> dict[str, str | int | None]:
-    """What a part's (first probed) file says about its edition."""
-    info: dict[str, Any] = (
-        next((b.info[f] for f in b.files if b.info.get(f, {}).get("ok")), None) or {}
-    )
+def file_facts(info: dict[str, Any], album: str | None = None) -> dict[str, str | int | None]:
+    """What a file's probe says about its edition."""
     return {
-        "album": info.get("album") or (b.groups[0].title if b.groups else None),
+        "album": info.get("album") or album,
         "author": info.get("artist"),
         "narrator": info.get("narrator"),
         "publisher": info.get("publisher"),
         "sample rate": info.get("rate") or None,
         "channels": info.get("channels") or None,
     }
+
+
+def part_facts(b: LibBook) -> dict[str, str | int | None]:
+    """What a part's (first probed) file says about its edition."""
+    info: dict[str, Any] = (
+        next((b.info[f] for f in b.files if b.info.get(f, {}).get("ok")), None) or {}
+    )
+    return file_facts(info, b.groups[0].title if b.groups else None)
 
 
 def same_fact(what: str, a: object, b: object) -> bool:
@@ -86,7 +96,11 @@ def show_fact(what: str, v: object) -> str:
 def edition_differences(parts: list[tuple[int, LibBook]]) -> list[str]:
     """How the parts disagree about album, author, narrator, publisher or audio
     format: signs that they are pieces of different editions."""
-    facts = [(n, part_facts(b)) for n, b in parts]
+    return fact_differences([(n, part_facts(b)) for n, b in parts])
+
+
+def fact_differences(facts: list[tuple[int, dict[str, str | int | None]]]) -> list[str]:
+    """How (part number, facts) disagree, as edition_differences says."""
     out: list[str] = []
     for what in facts[0][1]:
         known = [(n, f[what]) for n, f in facts if f[what]]
@@ -177,6 +191,147 @@ def find_splits(books: list[LibBook], root: Path, force: bool = False) -> list[S
     return splits
 
 
+# ---- one book in several files of one folder ------------------------------------
+
+# A Roman numeral after a word that counts parts: "Dune, Part III", "Volume II".
+ROMAN_AFTER = re.compile(r"(?i)\b(part|pt\.?|volume|vol\.?|book|dis[ck]|cd)(\s*)([ivxlc]+)\b")
+ROMAN = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100}
+# Parts the same size, this close in length and with the same chapters are
+# copies, if they're longer than COPY_MIN (short credits often match). A
+# splitter cutting at a fixed length makes parts the same length, but not
+# the same size to the byte.
+COPY_SECONDS = 0.05
+COPY_MIN = 600.0
+
+
+def roman(s: str) -> int:
+    vals = [ROMAN[c] for c in s.lower()]
+    return sum(-v if i + 1 < len(vals) and v < vals[i + 1] else v for i, v in enumerate(vals))
+
+
+def name_tokens(stem: str) -> list[str | int]:
+    """A file name as text and numbers: 'Dune, Part II' -> ['Dune, Part ', 2, '']."""
+    stem = ROMAN_AFTER.sub(lambda m: f"{m[1]}{m[2]}{roman(m[3])}", stem)
+    return [int(t) if i % 2 else t.casefold() for i, t in enumerate(re.split(r"(\d+)", stem))]
+
+
+def numbered_parts(stems: Sequence[str]) -> list[int] | None:
+    """Each name's part number, if the names are those of one book's parts:
+    the same but for numbers that count 1, 2, ... N in step ('01 Stories,
+    Part 1' and '02 Stories, Part 2'; 'Dune, Part I' to 'Part IV'; 'Title -
+    001' to '- 026'). None for names that differ in words ('01. Paul of
+    Dune' and '02. The Winds of Dune': two books of a series)."""
+    if len(stems) < 2:
+        return None
+    toks = [name_tokens(s) for s in stems]
+    if len({len(t) for t in toks}) != 1:
+        return None
+    counting: list[int] | None = None
+    for col in zip(*toks):
+        if len(set(col)) == 1:
+            continue  # the same in every name: text, or a number such as a year
+        if isinstance(col[0], str):
+            return None  # the words differ
+        nums = [int(x) for x in col]
+        if counting is None:
+            counting = nums
+        elif nums != counting:
+            return None  # two numbers that don't move together
+    if counting is None or sorted(counting) != list(range(1, len(stems) + 1)):
+        return None
+    return counting
+
+
+def chapter_files(stems: Sequence[str], album: str | None) -> list[int] | None:
+    """Each name's number, if the names are those of one book's chapters:
+    the book's title, then a number counting 1 to N, then each chapter's own
+    name ('Sowell - Race and Culture - 01 - Preface', '- 02 - Ch. 1, A World
+    View'). The title in front is what tells them from a series' books in one
+    folder, which start with the number ('01. House Atreides', '02. House
+    Harkonnen'), so it must name the album (before any subtitle)."""
+    book = norm(re.split(r"\s*[:;]\s+", album or "")[0])
+    if len(stems) < 2 or not book:
+        return None
+    toks = [name_tokens(s) for s in stems]
+    k = next(
+        (i for i in range(min(map(len, toks))) if len({t[i] for t in toks}) > 1),
+        None,
+    )
+    if k is None or not all(isinstance(t[k], int) for t in toks):
+        return None
+    nums = [int(t[k]) for t in toks]
+    if sorted(nums) != list(range(1, len(stems) + 1)):
+        return None
+    before = norm("".join(map(str, toks[0][:k])))
+    return nums if f" {book} " in f" {before} " else None
+
+
+def chapter_titles(f: Path) -> list[str]:
+    return [
+        str(json_obj(c, "tags").get("title") or "")
+        for c in probe_file(f, errors_only=True).info.get("chapters", [])
+    ]
+
+
+def file_parts_blocker(files: list[tuple[int, Path]], b: LibBook) -> str | None:
+    """Why a folder's numbered parts shouldn't be joined as they stand."""
+    infos = [b.info.get(f, {}) for _, f in files]
+    codecs = {str(c) for i in infos if (c := i.get("codec"))}
+    if len(codecs) > 1:
+        return f"the parts hold different audio ({', '.join(sorted(codecs))})"
+    durs = [(float(i.get("duration") or 0), f) for i, (_, f) in zip(infos, files)]
+    for k, (d1, f1) in enumerate(durs):
+        for d2, f2 in durs[k + 1 :]:
+            if (
+                d1 > COPY_MIN
+                and abs(d1 - d2) <= COPY_SECONDS
+                and f1.stat().st_size == f2.stat().st_size
+                and chapter_titles(f1) == chapter_titles(f2)
+            ):
+                return f"{f1.name} and {f2.name} are the same size, length and chapters: copies?"
+    return None
+
+
+def find_file_parts(books: list[LibBook], force: bool = False) -> None:
+    """Books held as numbered .m4b files in one folder ('Revelation Space, Part
+    1.m4b', 'Part 2.m4b'): marks each with a 'parts' problem, which --fix all
+    joins into one .m4b. Parts whose tags or audio disagree, or that look like
+    copies of one file, aren't joined without force (copies never)."""
+    for b in books:
+        mp4 = [f for f in b.files if f.suffix.lower() in MP4_EXTS and f.parent == b.folder]
+        if len(mp4) < 2 or len(mp4) != len(b.files) or b.has("damaged", "unreadable", "video"):
+            continue
+        albums = {b.info.get(f, {}).get("album") for f in mp4}
+        album = albums.pop() if len(albums) == 1 else None
+        nums = numbered_parts([f.stem for f in mp4]) or chapter_files([f.stem for f in mp4], album)
+        if nums is None:
+            continue
+        files = sorted(zip(nums, mp4))
+        facts = [(n, file_facts(b.info.get(f, {}))) for n, f in files]
+        for _, fact in facts:  # "Dune, Part I" and "Dune, Part II" are one album
+            if album := fact["album"]:
+                fact["album"] = without_part(str(album), roman=True)
+        differ = fact_differences(facts)
+        blocker = file_parts_blocker(files, b)
+        if not blocker and differ and not force:
+            blocker = (
+                "the parts may be different editions ("
+                + "; ".join(differ)
+                + "); --force joins them anyway"
+            )
+        what = f"{len(files)} files, {files[0][1].name} to {files[-1][1].name}"
+        if blocker:
+            b.parts_blocker = blocker
+            b.problems.append(("parts", f"{what}; not joined: {blocker}"))
+            continue
+        b.problems = [(c, m) for c, m in b.problems if c != "several-books"]  # one book after all
+        first = b.info.get(files[0][1], {})
+        b.groups = [Group(first.get("album"), first.get("artist"), [f for _, f in files])]
+        b.problems.append(
+            ("parts", what + (f"; joining despite: {'; '.join(differ)}" if differ else ""))
+        )
+
+
 # Documents that came with a book; kept next to the merged .m4b.
 DOC_EXTS = frozenset({".epub", ".pdf", ".mobi", ".azw", ".azw3", ".docx", ".doc", ".rtf"})
 
@@ -220,6 +375,7 @@ def merge_split(sp: Split, root: Path, args: Options) -> Path | None:
         output=None,
         force=True,
         strip_part=True,
+        clean_title=True,
         author_fallback=None if is_collection(top) else top,
         lookup=args.lookup or is_collection(top),
     )

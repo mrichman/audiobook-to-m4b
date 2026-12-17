@@ -90,6 +90,20 @@ def test_parse_text_chapters_skips_table_of_contents():
     ("title", "clean"),
     [
         ("Saturn Run (Unabridged)", "Saturn Run"),
+        ("Culture 09 - The Hydrogen Sonata (62kbps)", "Culture 09 - The Hydrogen Sonata"),
+        ("Excession (128kbps)", "Excession"),
+        ("Matter [64k] (Unabridged)", "Matter"),
+        (
+            "Legends of Dune 01 - Dune:; The Butlerian Jihad",
+            "Legends of Dune 01 - Dune: The Butlerian Jihad",
+        ),
+        (
+            "Legends of Dune 02 - Dune; The Machine Crusade",
+            "Legends of Dune 02 - Dune; The Machine Crusade",
+        ),
+        ("Fahrenheit 451", "Fahrenheit 451"),
+        ("The 100k Club", "The 100k Club"),
+        ("(62kbps)", "(62kbps)"),
         ("Dune [Abridged]", "Dune"),
         ("Book - Unabridged", "Book"),
         ("Unabridged", "Unabridged"),

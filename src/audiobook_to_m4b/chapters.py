@@ -4,6 +4,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from .constants import MIN_CHAPTER
+from .filecache import remembered
 from .metadata import has_words
 from .output import warn
 from .transcribe import detect_silence
@@ -26,10 +27,15 @@ def merge_starts(starts: list[float], total: float) -> list[float]:
 def timeline_silences(
     tracks: list[Track], durations: list[float], noise_db: float, min_len: float
 ) -> list[list[tuple[float, float]]]:
-    return pmap(
-        lambda td: detect_silence(td[0].path, noise_db, min_len, td[1]),
-        list(zip(tracks, durations)),
-    )
+    def silences(t: Track, length: float) -> list[tuple[float, float]]:
+        found = remembered(
+            t.path,
+            f"silence {noise_db:g} dB {min_len:g} s {length:.6f}",
+            lambda: [list(x) for x in detect_silence(t.path, noise_db, min_len, length)],
+        )
+        return [(float(a), float(b)) for a, b in found]  # JSON gives lists back
+
+    return pmap(lambda td: silences(*td), list(zip(tracks, durations)))
 
 
 def silence_chapter_starts(
@@ -63,7 +69,9 @@ def embedded_chapters(
     """The inputs' own chapter markers; files without any count as one."""
     starts: list[float] = []
     titles: list[str | None] = []
+    before: list[str] = []  # the previous file's chapter titles
     for t, fs, name in zip(tracks, file_starts, per_file):
+        names = [x for _, _, x in t.chapters]
         if t.chapters:
             # Markers copied from another release can run past this file's
             # audio; one there would get an end before its start, which
@@ -77,17 +85,30 @@ def embedded_chapters(
                     "different release, so the rest may be misplaced too: consider "
                     "--chapters audible or silence"
                 )
-            for s, _, title in t.chapters:
+            for s, _, tagged in t.chapters:
                 if s >= t.duration - 0.5:
                     continue
-                starts.append(fs + max(0.0, s))
                 # A code such as "STORMLIGHT0303P01" is numbered instead.
-                titles.append(title if title and has_words(title) else None)
+                title = tagged if tagged and has_words(tagged) else None
+                if (
+                    s <= 0.5
+                    and title
+                    and before[-1:] == [title]
+                    and before.count(title) == 1
+                    and names.count(title) == 1
+                ):
+                    # The chapter the previous file ended with goes on: the
+                    # split into files cut it in two. Only where the titles
+                    # tell chapters apart ("Part 13", not every chapter "Mastery").
+                    continue
+                starts.append(fs + max(0.0, s))
+                titles.append(title)
         else:
             starts.append(fs)
             # A placeholder "Chapter N" counts files; leave it to be numbered
             # by its place among all the chapters.
             titles.append(None if re.fullmatch(r"Chapter \d+", name) else name)
+        before = names
     pairs = sorted(zip(starts, titles), key=lambda st: st[0])
     out_s: list[float] = []
     out_t: list[str | None] = []

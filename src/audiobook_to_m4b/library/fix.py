@@ -9,7 +9,7 @@ from ..archive import library_archive
 from ..build import build_book
 from ..constants import MP4_EXTS
 from ..plan import plan_book, print_plan
-from ..util import is_collection
+from ..util import die, is_collection
 
 if TYPE_CHECKING:
     from ..library.audit import LibBook
@@ -56,9 +56,17 @@ def fix_book(b: LibBook, root: Path, args: Options) -> Path:
         output=str(mp4[0]) if len(mp4) == 1 and len(b.files) == 1 else None,
         author_fallback=None if is_collection(top) else top,
         lookup=args.lookup or is_collection(top),
+        # Joining "Title, Part 1.m4b", "Part 2.m4b": their album may say "Part 1".
+        strip_part=b.has("parts"),
+        clean_title=True,  # "(Unabridged)", "(62kbps)" don't belong in a library's titles
     )
     a = layout_metadata(b.folder, root, a)
     plan = plan_book(b.folder, a)
+    if plan.output in b.files and len(b.files) > 1:
+        die(
+            f"the joined book would be named {plan.output.name}, like one of its parts; "
+            "rename that part first"
+        )
     plan.archive_dir = library_archive(root) / b.folder.relative_to(root)
     a = replace(a, archive_sources=str(plan.archive_dir))
     print_plan(plan)

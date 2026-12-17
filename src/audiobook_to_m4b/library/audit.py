@@ -10,7 +10,15 @@ lazy import time
 lazy import unicodedata
 
 from .. import audible_files
-from ..constants import APPLE_DECODES, COVER_NAMES, DISC_RE, IMAGE_EXTS, LIBRARY_ARCHIVE, MP4_EXTS
+from ..constants import (
+    APPLE_DECODES,
+    APPLE_PLAYABLE,
+    COVER_NAMES,
+    DISC_RE,
+    IMAGE_EXTS,
+    LIBRARY_ARCHIVE,
+    MP4_EXTS,
+)
 from ..discovery import is_audio, skip_dir
 from ..library.deep import deep_scan
 from ..library.duplicates import print_duplicates, same_recordings, similar_titles, title_key
@@ -58,6 +66,7 @@ class LibBook:
         return any(c in codes for c, _ in self.problems)
 
     alac_bytes: int = 0  # rough size as ALAC, for the space estimate
+    copied: bool = False  # AAC or ALAC all alike: a build copies the audio as it is
     seconds: float = 0.0  # rough length of the audio
     rate: int = 0
     channels: int = 0
@@ -66,10 +75,18 @@ class LibBook:
     )  # probe results of the files probed
     leftovers: list[Path] = field(default_factory=list)  # sources of the .m4b beside them
     cover_px: int = 0  # longer side of its best cover (embedded or folder)
+    parts_blocker: str | None = None  # why its numbered .m4b parts aren't joined
+
+    @property
+    def built_bytes(self) -> int:
+        """Rough size of the .m4b a fix would build."""
+        return sum(map(file_size, self.files)) if self.copied else self.alac_bytes
 
     def fixable(self, mode: str = "playback") -> bool:
         """playback: fix only what won't play; all: also merge separate files."""
         codes = ("mp3-in-mp4", "codec", "audible") + (("separate",) if mode == "all" else ())
+        if mode == "all" and not self.parts_blocker:
+            codes += ("parts",)
         # Loose in an author folder or the library's top: only a single .m4b
         # is converted where it is; anything else would be named after the
         # folder ("Author.m4b"), so --organize moves it into a folder first.
@@ -107,6 +124,7 @@ PROBLEMS = {  # code: heading, in the order the audit lists them
     "shows them all as one book; move its own files into a folder)",
     "split": "One book split across folders (Audiobookshelf sees each part as a book; "
     "--fix all merges them)",
+    "parts": "One book in numbered .m4b files (Part 1, Part 2, ...); --fix all joins them",
     "video": "Video files, not audio (left out of any .m4b made here)",
     "separate": "Separate audio files rather than one .m4b",
     "no-chapters": "No chapters",
@@ -252,6 +270,10 @@ def classify(b: LibBook, info: dict[Path, dict[str, Any]], cover_px: int | None)
         dur = sum(i.get("duration", 0) for i in probed) * len(files) / len(probed)
         b.seconds, b.rate, b.channels = dur, i0.get("rate") or 44100, i0.get("channels") or 1
         b.alac_bytes = int(dur * b.rate * b.channels * 2 * 0.55)
+        kinds = {(i.get("codec"), i.get("rate"), i.get("channels")) for i in probed}
+        b.copied = (
+            len(kinds) == 1 and i0.get("codec") in APPLE_PLAYABLE and len(probed) == len(files)
+        )
     if not files:
         return
     covers = [max(c) for f in files[:1] + mp4 if (c := info.get(f, {}).get("cover"))]
@@ -503,7 +525,7 @@ def would(books: list[LibBook], splits: Sequence[Split], hk: Housekeeping | None
         if mode == "all":
             todo += [b for sp in mergeable for _, b in sp.parts]
         out[f"fix_{mode}"] = len(todo)
-        size = sum(b.alac_bytes - sum(map(file_size, b.files)) for b in todo)
+        size = sum(b.built_bytes - sum(map(file_size, b.files)) for b in todo)
         out[f"fix_{mode}_extra_bytes"] = max(size, 0)
     out["merge"] = len(mergeable)
     out["merge_folders"] = sum(len(sp.parts) for sp in mergeable)
@@ -634,7 +656,7 @@ def print_audit(
             else ""
         )
         result(
-            f"{what} would convert {n} book(s){merged} to ALAC .m4b in place, "
+            f"{what} would rebuild {n} book(s){merged} as one .m4b each, in place, "
             f"needing about {size / 1e9:,.0f} GB more space"
         )
     result(
