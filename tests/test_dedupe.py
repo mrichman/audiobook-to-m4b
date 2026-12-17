@@ -2,11 +2,10 @@
 keeping the best copy, and carrying Audiobookshelf progress over to it."""
 
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import RunMain, StartAbs, make_options
+from conftest import RunMain, StartAbs, ffmpeg, make_options
 
 from audiobook_to_m4b.library.audit import audit_library
 from audiobook_to_m4b.library.duplicates import (
@@ -17,10 +16,6 @@ from audiobook_to_m4b.library.duplicates import (
 )
 
 pytestmark = pytest.mark.ffmpeg  # every test here runs ffmpeg
-
-
-def ffmpeg(*args: str | Path) -> None:
-    subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], check=True)
 
 
 def long_tone(out: Path, seconds: float, *, codec: str = "aac", **tags: str) -> Path:

@@ -59,24 +59,16 @@ Internal cleanups whose payoff is mostly for future changes come last.
     into media.py with a parsed result, and test the parsing on canned ffmpeg
     output.
 
-10. Keep the test audio between runs.
-    Seen: the full suite takes 9 s (2026-12-17), and its slowest steps are
-    fixtures that make audio with ffmpeg: test_dedupe.py's `originals` takes
-    5.9 s, and being session-scoped it is made again by each xdist worker.
-    Plan: keep what the fixtures make in pytest's cache
-    (`config.cache.mkdir`), keyed on `ffmpeg -version` and the arguments, so
-    only the first run makes it. Measure the suite before and after.
-
-11. `just watch`: rerun the tests on each save.
+10. `just watch`: rerun the tests on each save.
     The tests that need no FFmpeg take 1.4 s, quick enough to run whenever a
     file changes. Plan: a recipe that runs `pytest -m "not ffmpeg"` under a
     file watcher (watchexec, or pytest-watcher as a dev dependency).
 
-12. Mutation testing, now and then.
+11. Mutation testing, now and then.
     Run mutmut on chapters.py, parts.py and verify.py to find code the tests
     run but don't check. Not in CI: it takes too long.
 
-13. Decide which Python versions to support.
+12. Decide which Python versions to support.
     It needs 3.15 (lazy imports, frozendict). That's fine for a command
     installed with `uv tool`, which fetches Python, but 3.13+ would let it run
     on a stock Debian or Ubuntu Python, at the cost of those features.

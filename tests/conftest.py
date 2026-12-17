@@ -1,7 +1,10 @@
 """Shared fixtures: test audio and covers made with ffmpeg, and ways to run the program."""
 
+import functools
+import hashlib
 import importlib
 import io
+import os
 import pkgutil
 import shutil
 import subprocess
@@ -158,8 +161,53 @@ def own_state_dir(tmp_path: Path, patch_all: PatchAll) -> None:
     patch_all("STATE_DIR", tmp_path / "state")
 
 
-def ffmpeg(*args: str) -> None:
-    subprocess.run(["ffmpeg", "-v", "error", "-y", *args], check=True)
+class MadeMedia:
+    """Where ffmpeg() keeps what it makes: a folder in pytest's cache, which
+    the xdist workers share. None with `-p no:cacheprovider`."""
+
+    folder: Path | None = None
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    cache: pytest.Cache | None = getattr(config, "cache", None)
+    if cache is not None:
+        MadeMedia.folder = cache.mkdir("test-media")
+
+
+@functools.cache
+def ffmpeg_version() -> str:
+    return subprocess.run(["ffmpeg", "-version"], check=True, capture_output=True, text=True).stdout
+
+
+def ffmpeg(*args: str | Path) -> None:
+    """Make a test file with ffmpeg; the last argument is the file.
+
+    What it makes is kept in pytest's cache (.pytest_cache/d/test-media),
+    under a hash of ffmpeg's version, the arguments, and each input file's
+    bytes (not its path, which differs between runs), so later runs copy it
+    instead. `pytest --cache-clear` makes everything afresh.
+    """
+    argv = [str(a) for a in args]
+    out = Path(argv[-1])
+    if MadeMedia.folder is None:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *argv], check=True)
+        return
+    key = hashlib.sha256(ffmpeg_version().encode())
+    for before, arg in zip(["", *argv], argv[:-1]):
+        if before == "-i" and Path(arg).is_file():
+            with Path(arg).open("rb") as f:
+                key.update(b"file:" + hashlib.file_digest(f, "sha256").digest())
+        else:
+            key.update(arg.encode() + b"\0")
+    kept = MadeMedia.folder / (key.hexdigest() + out.suffix)
+    if not kept.exists():
+        part = kept.with_name(f"{kept.name}.{os.getpid()}{out.suffix}")
+        try:
+            subprocess.run(["ffmpeg", "-v", "error", "-y", *argv[:-1], str(part)], check=True)
+            part.replace(kept)  # whole or not at all, if two workers make it at once
+        finally:
+            part.unlink(missing_ok=True)
+    shutil.copyfile(kept, out)
 
 
 def tone(

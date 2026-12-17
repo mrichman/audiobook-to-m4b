@@ -550,8 +550,10 @@ uv run ty check               # a second type checker
 ```
 
 The tests generate short tones and covers with FFmpeg and don't touch the
-network. They run in parallel on every core (pytest-xdist); add `-n0` to run
-them in one process, for `pdb` or `-s`.
+network. What they generate is kept in pytest's cache (keyed on the FFmpeg
+version), so later runs copy it; `--cache-clear` makes it afresh. They run in
+parallel on every core (pytest-xdist); add `-n0` to run them in one process,
+for `pdb` or `-s`.
 
 `tests/test_properties.py` tests the parsers of names and text (folder names,
 series and part numbers, chapter headings, timestamps, the changelog) with
