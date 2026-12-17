@@ -589,7 +589,13 @@ The tests generate short tones and covers with FFmpeg and don't touch the
 network. What they generate is kept in pytest's cache (keyed on the FFmpeg
 version), so later runs copy it; `--cache-clear` makes it afresh. They run in
 parallel on every core (pytest-xdist); add `-n0` to run them in one process,
-for `pdb` or `-s`.
+for `pdb` or `-s`. They run in a different random order each time
+(pytest-randomly), and a test that leaves the program changed fails: a setting,
+a cache, the output streams or the environment. The program sets these once
+per run, as a process of its own, but the tests share one process, so a test
+that leaked would pass or fail by what ran before it. After a failure the run
+prints the `--randomly-seed` that repeats its order; `-p no:randomly` runs the
+tests in file order.
 
 `tests/test_properties.py` tests the parsers of names and text (folder names,
 series and part numbers, chapter headings, timestamps, the changelog) with

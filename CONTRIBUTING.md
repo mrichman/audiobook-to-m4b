@@ -38,6 +38,13 @@ audit) before each push, in about 4 seconds. Without just: `uv sync`, then
   `pyproject.toml`. If your tests raise it, raise `fail_under` to match.
 - A parser of names or text (folder names, titles, timestamps) has a property
   test in `tests/test_properties.py` as well as examples.
+- A test leaves the program as it found it, whatever order the tests run in
+  (a random one each time). Change a setting, the environment or the working
+  folder with `monkeypatch`, which undoes it; the suite fails a test that
+  leaves one changed. A value a run sets up for itself (from main(), or a cache
+  a run fills) goes in `RESET_EACH_TEST` in `tests/conftest.py`, and the
+  program puts back what it changes for a while (the output streams, the cores
+  shared by parallel builds) however it ends.
 - New behavior has a test. Tests that run FFmpeg are marked
   `@pytest.mark.ffmpeg` (the suite fails one that isn't); logic that only
   reads what ffprobe says can use the `fake_media` fixture and stay fast.

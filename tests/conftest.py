@@ -8,10 +8,11 @@ import os
 import pkgutil
 import shutil
 import subprocess
+import types
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Protocol, final, override
+from typing import Any, Protocol, cast, final, override
 
 import pytest
 from hypothesis import settings
@@ -86,6 +87,118 @@ MODULES = [
     for info in pkgutil.walk_packages(audiobook_to_m4b.__path__, "audiobook_to_m4b.")
     if not info.name.endswith("__main__")
 ]
+
+
+# ---- each test starts from the program's state as a new process has it -------
+
+# Module-level state a run sets up for itself: main()'s settings and the caches
+# a run fills. Each run is a process of its own, but the tests share one, so
+# after each test these go back to how they were and no test sees another's.
+RESET_EACH_TEST = {
+    "output.quiet",  # --quiet
+    "output.debug",  # --debug
+    "audible_files.activation_bytes",  # --activation-bytes
+    "util.COLLECTIONS",  # --collection-folder (cli.COLLECTIONS is the same set)
+    "cli.COLLECTIONS",
+    "filecache._loaded",  # what each file's audio held, from this run's state folder
+    "filecache._fresh",
+    "audible._lookup_cache",  # Audible lookups, from this run's state folder
+    "audible._lookup_new",
+    "net._down",  # hosts that failed every try during this run
+}
+# Facts about this machine, the same for every test: kept.
+KEPT = {"parts._DELAYS"}  # each AAC encoder's start-up delay, measured once
+
+
+def module_state() -> tuple[dict[str, tuple[object, object]], set[str]]:
+    """Every module-level value of the program that isn't code: name -> (the
+    object, a copy of what a dict, list or set holds); and the names of lazy
+    imports not loaded yet, which change to what they name on first use."""
+    state: dict[str, tuple[object, object]] = {}
+    lazy: set[str] = set()
+    for mod in MODULES:
+        short = mod.__name__.removeprefix("audiobook_to_m4b.")
+        for name, value in vars(mod).items():
+            if isinstance(value, types.LazyImportType):
+                lazy.add(f"{short}.{name}")
+                continue
+            if name.startswith("__") or callable(value) or isinstance(value, types.ModuleType):
+                continue
+            held: object = (
+                cast("dict[Any, Any] | list[Any] | set[Any]", value).copy()
+                if isinstance(value, dict | list | set)
+                else None
+            )
+            state[f"{short}.{name}"] = (value, held)
+    return state, lazy
+
+
+def put_back(obj: object, held: object) -> None:
+    """Give a dict, list or set back what it held, in place: other modules
+    may hold the same one (cli.COLLECTIONS is util.COLLECTIONS)."""
+    if isinstance(obj, dict | set | list) and type(held) is type(obj):
+        box = cast("dict[Any, Any] | set[Any] | list[Any]", obj)
+        box.clear()
+        if isinstance(box, list):
+            box.extend(cast("list[Any]", held))
+        else:
+            box.update(cast("Any", held))
+
+
+@pytest.fixture(autouse=True)
+def leaves_the_program_as_it_found_it() -> Iterator[None]:
+    """Fail a test that leaves the program's state changed, the way a parallel
+    build once left the cores divided for every build after it (the program
+    restores it now); reset what a run sets up for itself (RESET_EACH_TEST).
+    Defined before the other autouse fixtures, so it checks after their
+    monkeypatching is undone."""
+    import sys
+
+    from audiobook_to_m4b.routing import ROUTE
+
+    before, lazy = module_state()
+    streams = (sys.stdout, sys.stderr)
+    environ = {k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"}
+    cwd = Path.cwd()
+    yield
+    after, _ = module_state()
+    changed: list[str] = []
+    for key in before.keys() | after.keys():
+        if key in KEPT or key in lazy:
+            continue
+        was, now = before.get(key), after.get(key)
+        if was is not None and now is not None and was[0] is now[0] and was[1] == now[1]:
+            continue
+        mod_name, _, name = key.rpartition(".")
+        mod = next(m for m in MODULES if m.__name__.removeprefix("audiobook_to_m4b.") == mod_name)
+        if was is None:
+            delattr(mod, name)
+        else:
+            obj, held = was
+            put_back(obj, held)
+            setattr(mod, name, obj)
+        if key not in RESET_EACH_TEST:
+            changed.append(key)
+    if getattr(ROUTE, "log", None) is not None:
+        ROUTE.log = None
+        changed.append("routing.ROUTE.log (output still going to a build's log)")
+    if (sys.stdout, sys.stderr) != streams:
+        sys.stdout, sys.stderr = streams
+        changed.append("sys.stdout/sys.stderr")
+    now = {k: v for k, v in os.environ.items() if k != "PYTEST_CURRENT_TEST"}
+    if now != environ:
+        keys = sorted(k for k in environ.keys() | now.keys() if environ.get(k) != now.get(k))
+        changed.append(f"os.environ: {', '.join(keys)} (use monkeypatch.setenv)")
+        for k in keys:
+            if k in environ:
+                os.environ[k] = environ[k]
+            else:
+                del os.environ[k]
+    if Path.cwd() != cwd:
+        os.chdir(cwd)
+        changed.append("the working directory (use monkeypatch.chdir)")
+    if changed:
+        pytest.fail("the test left the program's state changed: " + ", ".join(sorted(changed)))
 
 
 @pytest.fixture
@@ -173,6 +286,19 @@ def pytest_configure(config: pytest.Config) -> None:
     cache: pytest.Cache | None = getattr(config, "cache", None)
     if cache is not None:
         MadeMedia.folder = cache.mkdir("test-media")
+
+
+def pytest_terminal_summary(
+    terminalreporter: pytest.TerminalReporter, exitstatus: int, config: pytest.Config
+) -> None:
+    """The tests run in a random order (pytest-randomly), and -q hides which:
+    after a failure, say how to run them in the same order again."""
+    seed = getattr(config.option, "randomly_seed", None)
+    if exitstatus != pytest.ExitCode.OK and isinstance(seed, int):
+        terminalreporter.write_line(
+            f"Tests ran in random order; `--randomly-seed={seed}` repeats it, "
+            "`-p no:randomly` runs them in file order."
+        )
 
 
 @functools.cache
