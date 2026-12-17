@@ -6,6 +6,8 @@ publishes the section as the GitHub release notes.
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-17
+
 The first release as a package: `uv tool install audiobook-to-m4b`, or the
 image `ghcr.io/mrichman/audiobook-to-m4b` (linux/amd64 and linux/arm64, with
 FFmpeg 9.1). The `whisper` tag adds Whisper, for `--chapter-titles narration`.
