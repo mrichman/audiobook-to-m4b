@@ -53,27 +53,20 @@ Internal cleanups whose payoff is mostly for future changes come last.
    that matching Audiobookshelf paths, finding duplicates and split folders
    give the same answer for either form; normalize where they don't.
 
-10. Test the interactive flows.
-    Seen: interactive.py is the largest module and 51% covered; the flows
-    for a batch and a library check (lines 505-734) never run in tests.
-    Plan: drive them with scripted answers and check the plan and the
-    "equivalent command" each prints, so the questions and the options can't
-    drift apart. Do it before splitting those functions (next item).
-
-11. Split the largest functions.
+10. Split the largest functions.
     Seen: ruff's size limits (PLR0911-PLR0917: returns, branches, arguments,
     statements) are off in pyproject.toml because 37 places exceed them;
     plan_book, run_library and the interactive flows are the biggest.
     Plan: when a change touches one, pull its steps into named functions, and
     turn the limits on for each module as it passes.
 
-12. Test interrupting parallel builds.
+11. Test interrupting parallel builds.
     Seen: jobs.py's loop for --jobs > 1 (lines 314-361), including its
     KeyboardInterrupt path, is untested; it's where a Ctrl-C could leave a
     stray ffmpeg or a partial file. Plan: a test with two slow fake jobs,
     interrupted, checking both stop and nothing is left behind.
 
-13. More of FFmpeg behind media.py.
+12. More of FFmpeg behind media.py.
     Probing already is (tests describe files with fake_media). Silence
     detection, loudness and the post-build checks still call ffmpeg directly,
     so the logic that reads their output (chapter starts from silences, the
@@ -81,16 +74,16 @@ Internal cleanups whose payoff is mostly for future changes come last.
     into media.py with a parsed result, and test the parsing on canned ffmpeg
     output.
 
-14. Make ty required in CI.
+13. Make ty required in CI.
     It runs beside basedpyright but doesn't fail the build. Once it has gone a
     while without a false alarm, drop `continue-on-error` from its CI step and
     the `-` before it in the justfile's `typecheck` recipe.
 
-15. Mutation testing, now and then.
+14. Mutation testing, now and then.
     Run mutmut on chapters.py, parts.py and verify.py to find code the tests
     run but don't check. Not in CI: it takes too long.
 
-16. Decide which Python versions to support.
+15. Decide which Python versions to support.
     It needs 3.15 (lazy imports, frozendict). That's fine for a command
     installed with `uv tool`, which fetches Python, but 3.13+ would let it run
     on a stock Debian or Ubuntu Python, at the cost of those features.
