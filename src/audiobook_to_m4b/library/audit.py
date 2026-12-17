@@ -475,6 +475,18 @@ def check_metadata(b: LibBook, root: Path) -> None:
             b.problems.append(("meta-description", repr(desc)))
 
 
+def folders_below(folders: set[Path]) -> dict[Path, list[Path]]:
+    """Each folder's folders (of the set) anywhere below it. Found from each
+    folder's parents, not by comparing every pair: a library of 1,700 books
+    made 2.9 million pairs, minutes of a NAS's time."""
+    below: dict[Path, list[Path]] = {}
+    for f in folders:
+        for up in f.parents:
+            if up in folders:
+                below.setdefault(up, []).append(f)
+    return below
+
+
 def audit_library(root: Path, deep: bool = False) -> list[LibBook]:
     say(f"Reading the library at {root} ...")
     units, images = library_folders(root)
@@ -500,13 +512,10 @@ def audit_library(root: Path, deep: bool = False) -> list[LibBook]:
     # takes in every folder below it as well. (In an author folder that is
     # already reported as "loose".)
     check_leftovers([b for b in books if b.has("mixed")])
-    folders = {b.folder for b in books}
+    below = folders_below({b.folder for b in books})
     for b in books:
         if b.depth >= 2:
-            inner = sorted(
-                (f for f in folders if b.folder in f.parents),
-                key=lambda f: natural_key(f.as_posix()),
-            )
+            inner = sorted(below.get(b.folder, []), key=lambda f: natural_key(f.as_posix()))
             if inner:
                 b.problems.append(
                     (

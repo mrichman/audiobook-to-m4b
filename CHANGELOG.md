@@ -120,6 +120,12 @@ The package and images carry signed build attestations
 
 ### Fixed
 
+- `--audit` no longer spends minutes of a NAS's time before its first
+  result on a large library: finding book folders inside other book folders
+  compared every pair of folders (2.9 million pairs for 1,700 books), and now
+  looks up each folder's parents. On a Mac, 10.6 s for 1,700 books became a
+  few milliseconds.
+
 - Names with accents now match whatever way they're spelled. "Brontë"
   was compared as "bront", so it never matched "Bronte"; titles such as
   "Été" or "Ñandú" counted as nothing at all, and so never matched; and a
