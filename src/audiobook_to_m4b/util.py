@@ -206,9 +206,14 @@ def safe_name(s: str) -> str:
 
 
 def norm(s: str | None) -> str:
-    """Lower-case words only, without parentheticals like '(Unabridged)'."""
-    s = re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", s or "")
-    return " ".join(re.findall(r"[a-z0-9]+", s.lower()))
+    """Lower-case words only (letters and digits, of any alphabet), without
+    parentheticals like '(Unabridged)' and without accents: "Brontë" gives
+    "bronte" whether the ë is one code point or an e and a combining mark (as
+    macOS may spell it), "Straße" "strasse", "Nesbø" "nesbø"."""
+    s = unicodedata.normalize("NFKD", s or "")
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = re.sub(r"[\(\[][^\)\]]*[\)\]]", " ", s)
+    return " ".join(re.findall(r"[^\W_]+", s.casefold()))
 
 
 def image_size(path: Path) -> tuple[int, int] | None:

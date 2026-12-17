@@ -25,26 +25,18 @@ Internal cleanups whose payoff is mostly for future changes come last.
    A quick health check of one finished book (damaged frames, cut-off audio,
    loudness, chapter pace, cover size) without auditing the whole library.
 
-5. Test names in both Unicode forms.
-   macOS can hand over decomposed (NFD) names where a Linux NAS stores
-   composed (NFC) ones, so "Été" can be two different strings for one
-   folder. Names are normalized for some comparisons (collections,
-   Audiobookshelf paths, audit words) but not all. Plan: Hypothesis tests
-   that matching Audiobookshelf paths, finding duplicates and split folders
-   give the same answer for either form; normalize where they don't.
-
-6. Split the largest functions.
+5. Split the largest functions.
    Seen: ruff's size limits (PLR0911-PLR0917: returns, branches, arguments,
    statements) are off in pyproject.toml because 37 places exceed them;
    plan_book, run_library and the interactive flows are the biggest.
    Plan: when a change touches one, pull its steps into named functions, and
    turn the limits on for each module as it passes.
 
-7. Mutation testing, now and then.
+6. Mutation testing, now and then.
    Run mutmut on chapters.py, parts.py and verify.py to find code the tests
    run but don't check. Not in CI: it takes too long.
 
-8. Decide which Python versions to support.
+7. Decide which Python versions to support.
    It needs 3.15 (lazy imports, frozendict). That's fine for a command
    installed with `uv tool`, which fetches Python, but 3.13+ would let it run
    on a stock Debian or Ubuntu Python, at the cost of those features.

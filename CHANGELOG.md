@@ -115,6 +115,15 @@ The package and images carry signed build attestations
 
 ### Fixed
 
+- Names with accents now match whatever way they're spelled. "Brontë"
+  was compared as "bront", so it never matched "Bronte"; titles such as
+  "Été" or "Ñandú" counted as nothing at all, and so never matched; and a
+  name copied from a Mac (decomposed, NFD) didn't match the same name stored
+  on Linux (composed, NFC). This affected finding duplicates, split books,
+  catalog lookups and organizing. Letters such as ø and ł, and other
+  alphabets, now count too, and two author folders whose names differ only
+  in Unicode form are one author.
+
 - Audible's chapter breaks no longer collapse onto one pause. A part
   heading Audible lists for 3 seconds ("V. Awaken the Dimensional Mind") and
   the chapter after it both moved to the nearest pause, leaving a chapter 0

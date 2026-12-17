@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 lazy import difflib
 lazy import itertools
 lazy import time
+lazy import unicodedata
 lazy import urllib.error
 
 from ..archive import archive_move, library_archive, move_into, prepare_archive
@@ -34,7 +35,7 @@ class Copy:
     """One copy of a book, for finding duplicates."""
 
     label: str  # its folder (and file) below the library root
-    author: str  # its author folder
+    author: str  # its author folder, composed (NFC): one author in either form
     keys: set[str]  # normalized titles it goes by
     files: list[Path]
     book: LibBook
@@ -76,7 +77,7 @@ def copies_in(b: LibBook, root: Path) -> list[Copy]:
     if b.depth < 1 or b.has("split"):
         return []
     rel = b.folder.relative_to(root).as_posix()
-    author = b.folder.relative_to(root).parts[0]
+    author = unicodedata.normalize("NFC", b.folder.relative_to(root).parts[0])
     files = [f for f in b.files if not b.info.get(f, {}).get("video")]
     if not files:
         return []

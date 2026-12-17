@@ -192,27 +192,30 @@ def details_update(stored: dict[str, Any], details: dict[str, Any]) -> dict[str,
     return out
 
 
+def path_key(s: str) -> str:
+    """A path as compared with the server's: in one Unicode form (composed),
+    case ignored."""
+    return unicodedata.normalize("NFC", s).casefold()
+
+
 def abs_item_for(srv: AbsServer, path: Path, title: str) -> dict[str, Any] | None:
     """The library item holding a local file, matched on its path below the
     library folder (the server sees the share under another name) and size.
 
-    Paths are compared in one Unicode form, case ignored: the share and the
-    server may spell "Barabási" with different code points. Found by
+    Paths are compared with path_key: the share and the server may spell
+    "Barabási" with different code points. Found by
     searching for the title, or failing that (the search is fuzzy: "Mistborn
     1 - The Final Empire" finds nothing where "Final Empire" does) in the
     library's listing, shared between lookups (srv.items): a book not
     scanned yet is found once a later listing has it."""
 
-    def key(s: str) -> str:
-        return unicodedata.normalize("NFC", s).casefold()
-
-    local = key(path.resolve().as_posix())
-    folder = key(path.resolve().parent.as_posix())
-    name = key(path.name)
+    local = path_key(path.resolve().as_posix())
+    folder = path_key(path.resolve().parent.as_posix())
+    name = path_key(path.name)
     size = path.stat().st_size
 
     def holds(item: dict[str, Any]) -> bool:
-        rel = key((item.get("relPath") or "").strip("/"))
+        rel = path_key((item.get("relPath") or "").strip("/"))
         inside = local if item.get("isFile") else folder
         return bool(rel) and (inside == rel or inside.endswith("/" + rel))
 
@@ -226,7 +229,7 @@ def abs_item_for(srv: AbsServer, path: Path, title: str) -> dict[str, Any] | Non
         if not holds(item):
             return None
         files = item.get("media", {}).get("audioFiles", [])
-        if any(key(json_obj(f, "metadata").get("filename") or "") == name for f in files):
+        if any(path_key(json_obj(f, "metadata").get("filename") or "") == name for f in files):
             return (
                 item
                 if any(json_obj(f, "metadata").get("size") == size for f in files)
