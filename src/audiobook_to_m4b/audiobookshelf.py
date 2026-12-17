@@ -31,22 +31,12 @@ class AbsServer:
     _items_at: float = 0.0
 
     # A server busy scanning a large library can stall a request for a minute
-    # or more; a time-out or a 5xx is tried again after 5, 15 and 45 s.
+    # or more; a time-out, a 429 or a 5xx is tried again after 5, 15 and 45 s.
     RETRY_WAITS: tuple[int, ...] = (5, 15, 45)
 
     def _call(self, url: str, *, retry: bool = True, timeout: float = 60, **kw: Any) -> bytes:
         waits = self.RETRY_WAITS if retry else ()
-        for attempt in range(len(waits) + 1):
-            try:
-                return http_get(url, timeout=timeout, **kw)
-            except urllib.error.HTTPError as e:
-                if e.code < 500 or attempt == len(waits):
-                    raise
-            except OSError:  # timed out, refused, reset
-                if attempt == len(waits):
-                    raise
-            time.sleep(waits[attempt])
-        raise AssertionError("unreachable")
+        return http_get(url, timeout=timeout, waits=waits, **kw)
 
     def get(self, path: str, *, timeout: float = 60, **params: str) -> dict[str, Any]:
         query = f"?{urllib.parse.urlencode(params)}" if params else ""

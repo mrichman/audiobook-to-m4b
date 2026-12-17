@@ -53,6 +53,13 @@ The package and images carry signed build attestations
 
 ### Changed
 
+- Lookups at Audible, Audnexus, LibriVox, Open Library and Project
+  Gutenberg, and cover downloads, are tried again when the server is busy
+  (429, 5xx) or the connection fails: after 2, 6 and 18 seconds, or the
+  server's Retry-After. A `--batch` no longer builds a book with local
+  metadata only, and then skips it, because of one busy answer. A server
+  that fails every try gets one try a request for the next ten minutes, so
+  a catalog that's down doesn't stall a batch.
 - One run at a time works on a folder: a run that would change files where
   another is working (the same folder, or one inside or above it) exits with
   the new status 75 and changes nothing, quietly with `--quiet`, so a
