@@ -29,6 +29,11 @@ audit) before each push, in about 4 seconds. Without just: `uv sync`, then
   tests. `just test-fast` runs the tests that need no FFmpeg in about a second,
   and `just watch` reruns them each time you save.
   It also runs ty, a second type checker, which CI requires too.
+- `just test-ft` passes: the suite on free-threaded Python, where threads
+  really run at once. State that threads share (a cache, a record, a set of
+  running processes) changes only under a lock, with a test in
+  `tests/test_free_threading.py` that starts many threads on it at once, and a
+  new dependency must not turn the GIL back on (`test_the_gil_stays_off`).
 - `just cov` passes: coverage (of branches) doesn't drop below `fail_under` in
   `pyproject.toml`. If your tests raise it, raise `fail_under` to match.
 - A parser of names or text (folder names, titles, timestamps) has a property

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast, override
 lazy import importlib.metadata
+lazy import sysconfig
 lazy import tomllib
 
 import shtab
@@ -120,12 +121,22 @@ class Options:
 INTERNAL_FIELDS = ("strip_part", "author_fallback")
 
 
+def python_build() -> str:
+    """ " free-threaded, no GIL" on a free-threaded build (3.15t) running
+    without the GIL; "" on the usual build."""
+    if not sysconfig.get_config_var("Py_GIL_DISABLED"):
+        return ""
+    if sys._is_gil_enabled():  # pyright: ignore[reportPrivateUsage]  # no public name
+        return " free-threaded, but the GIL is on (PYTHON_GIL=1, or a module that needs it)"
+    return " free-threaded, no GIL"
+
+
 def version_report(whisper: str | None = None) -> str:
     """--version: this program's, Python's, FFmpeg's and Whisper's versions,
     and where each one runs from, for a bug report."""
     lines = [
         f"audiobook-to-m4b {importlib.metadata.version('audiobook-to-m4b')}",
-        f"Python {platform.python_version()} ({sys.executable})",
+        f"Python {platform.python_version()}{python_build()} ({sys.executable})",
     ]
     lines += [f"{t}: not found on PATH" for t in ("ffmpeg", "ffprobe") if not shutil.which(t)]
     if exe := shutil.which("ffmpeg"):

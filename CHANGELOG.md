@@ -14,6 +14,11 @@ The package and images carry signed build attestations
 
 ### Added
 
+- Runs on free-threaded Python 3.15t, without the GIL
+  (`uv tool install --python 3.15t audiobook-to-m4b`), tested there in CI.
+  `--version` says whether the Python it runs on is free-threaded and the
+  GIL off.
+
 - The audit reports chapter titles that name no chapter: every one the
   same ("Mastery (Unabridged)" 22 times) or the book's title and a number
   ("Influencer-001.mp3", "Titan (part 1 of 3)"), and `--fill` gives those

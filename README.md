@@ -4,6 +4,7 @@
 [![Docs](https://img.shields.io/badge/docs-mrichman.github.io-blue)](https://mrichman.github.io/audiobook-to-m4b/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/mrichman/audiobook-to-m4b/blob/main/LICENSE)
 [![Python 3.15+](https://img.shields.io/badge/python-3.15%2B-blue.svg)](https://www.python.org/downloads/)
+[![Free-threaded: no GIL](https://img.shields.io/badge/free--threaded-3.15t%2C%20no%20GIL-8a2be2.svg)](#runs-without-the-gil)
 [![FFmpeg 9.1+](https://img.shields.io/badge/FFmpeg-9.1%2B-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org/)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -27,6 +28,39 @@ Audiobookshelf library and fix what it finds.
 - **Whole libraries:** batch conversion, parallel builds with an ETA, and an
   audit that finds and fixes unplayable, split, duplicated or badly tagged books.
 <!-- --8<-- [end:intro] -->
+
+## Runs without the GIL
+
+<!-- --8<-- [start:free-threading] -->
+audiobook-to-m4b runs on **free-threaded Python** (3.15t), the build of CPython
+without the global interpreter lock, and CI tests it there on every push:
+
+```sh
+uv tool install --python 3.15t audiobook-to-m4b
+audiobook-to-m4b --version   # Python 3.15.2 free-threaded, no GIL (...)
+```
+
+The program does its work on threads: books built side by side (`--jobs`),
+files probed and long books encoded in parts on several cores, catalogs looked
+up four at a time. Without the GIL those threads really run at once, so what
+they share has to be safe on its own:
+
+- **Shared state is changed only under its lock**: the measurements kept for
+  each file, catalog lookups, the failure record, the running encoders. Tests
+  start 16 threads at once on the file cache, the lookups and the failure
+  record. Run without the file cache's lock, that test fails most runs on
+  3.15t and never with the GIL: the kind of race the GIL hides.
+- **Nothing turns the GIL back on.** The dependencies (mutagen, shtab,
+  truststore) are pure Python. Importing a C extension that hasn't declared
+  itself safe would quietly bring the GIL back for the whole process; a test
+  fails if anything does, and `--version` says so.
+- **CI runs the tests on 3.15t**, failing on any warning that the GIL was
+  enabled; `just test-ft` runs the whole suite there on your machine.
+
+Expect the same speed as on the usual build: the heavy work is FFmpeg's, in
+processes of its own, and the threads mostly wait for it. What 3.15t shows is
+that the program needs no GIL to be correct.
+<!-- --8<-- [end:free-threading] -->
 
 ## Requirements
 
@@ -581,6 +615,7 @@ recipes (`just` lists them all):
 | `just fmt` | fixes what ruff can, and formats |
 | `just test ARGS` | the tests; arguments go to pytest, e.g. `just test -k parts -n0` |
 | `just test-fast` | only the tests that need no FFmpeg |
+| `just test-ft ARGS` | the tests on free-threaded Python 3.15t, without the GIL, in `.venv-ft` (uv fetches that Python if needed) |
 | `just watch ARGS` | the tests that need no FFmpeg, again each time a `.py` file is saved (Enter reruns, q quits) |
 | `just cov` | the tests with branch coverage: missing lines in the terminal, the full report in `htmlcov/`; fails below `fail_under` |
 | `just run ARGS` | the program from this checkout |

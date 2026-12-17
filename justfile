@@ -20,6 +20,10 @@ run *args:
 test *args:
     uv run pytest "$@"
 
+# Run the tests on free-threaded Python (3.15t, no GIL), in .venv-ft; uv fetches that Python if needed
+test-ft *args:
+    UV_PROJECT_ENVIRONMENT=.venv-ft uv run --frozen --python 3.15t --no-group docs pytest "$@"
+
 # Run only the tests that need no FFmpeg (under a second)
 test-fast *args:
     uv run pytest -m "not ffmpeg" "$@"

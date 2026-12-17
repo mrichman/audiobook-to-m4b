@@ -21,6 +21,7 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Free Threading :: 3 - Stable",
     "Topic :: Multimedia :: Sound/Audio :: Conversion",
 ]
 
@@ -110,9 +111,16 @@ dev = [
     "pytest-xdist>=3.9.0",
     "ruff>=0.17.7",
     "ty>=1.4.0",
-    "zensical>=0.1.6",
     "zizmor>=1.33.1",
 ]
+# The docs site's generator, apart: it has no wheel for free-threaded Python,
+# which the tests also run on (`just test-ft`), and isn't needed there.
+docs = [
+    "zensical>=0.1.6",
+]
+
+[tool.uv]
+default-groups = ["dev", "docs"]  # `uv sync` installs both
 
 [tool.basedpyright]
 include = ["src", "tests", "scripts"]

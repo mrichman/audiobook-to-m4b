@@ -3,6 +3,7 @@
 import argparse
 import dataclasses
 import importlib.util
+import platform
 import shutil
 import typing
 from pathlib import Path
@@ -33,6 +34,29 @@ def test_version_names_each_tool_and_where_it_runs_from(
     ]
     monkeypatch.setattr(shutil, "which", lambda name: str(whisper))
     assert options.version_report(str(whisper)).endswith(f"Whisper 20250625 ({whisper})")
+
+
+@pytest.mark.parametrize(
+    ("free_threaded", "gil", "says"),
+    [
+        (False, True, ""),
+        (True, False, " free-threaded, no GIL"),
+        (True, True, " free-threaded, but the GIL is on"),
+    ],
+)
+def test_version_says_whether_python_runs_without_the_gil(
+    monkeypatch: pytest.MonkeyPatch, free_threaded: bool, gil: bool, says: str
+):
+    import sys
+    import sysconfig
+
+    monkeypatch.setattr(shutil, "which", {"ffmpeg": "/x/ffmpeg", "ffprobe": "/x/ffprobe"}.get)
+    monkeypatch.setattr(options, "ffmpeg_release", lambda: "9.1")
+    monkeypatch.setattr(sysconfig, "get_config_var", lambda name: int(free_threaded))
+    monkeypatch.setattr(sys, "_is_gil_enabled", lambda: gil)
+    python = options.version_report().splitlines()[1]
+    assert python.startswith(f"Python {platform.python_version()}{says}")
+    assert python.endswith(f" ({sys.executable})")
 
 
 def test_version_says_when_ffmpeg_is_missing(monkeypatch: pytest.MonkeyPatch):

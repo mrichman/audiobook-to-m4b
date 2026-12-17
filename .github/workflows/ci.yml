@@ -50,6 +50,23 @@ jobs:
       - run: uv build
       - run: scripts/check-dist.sh
 
+  free-threaded:
+    # Python 3.15t, without the GIL: the program's threads (builds side by
+    # side, probes, part encodes, lookups) really run at once there, so races
+    # the GIL hides show up. Fails if anything turns the GIL back on.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - name: Tests that need no FFmpeg, on Python 3.15t
+        env:
+          PYTHONWARNINGS: "error:The global interpreter lock:RuntimeWarning"
+        run: uv run --frozen --python 3.15t --no-group docs pytest -m "not ffmpeg"
+
   test:
     # The Dockerfile's test stage: the suite on Linux with a static FFmpeg 9.1,
     # which also checks that the image builds.

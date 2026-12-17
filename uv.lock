@@ -30,6 +30,7 @@ wheels = [
 name = "audiobook-to-m4b"
 version = "0.1.0"
 source = { editable = "." }
+default-groups = ["dev", "docs"]
 dependencies = [
     { name = "mutagen" },
     { name = "shtab" },
@@ -48,8 +49,10 @@ dev = [
     { name = "pytest-xdist" },
     { name = "ruff" },
     { name = "ty" },
-    { name = "zensical" },
     { name = "zizmor" },
+]
+docs = [
+    { name = "zensical" },
 ]
 
 [package.metadata]
@@ -71,9 +74,9 @@ dev = [
     { name = "pytest-xdist", specifier = ">=3.9.0" },
     { name = "ruff", specifier = ">=0.17.7" },
     { name = "ty", specifier = ">=1.4.0" },
-    { name = "zensical", specifier = ">=0.1.6" },
     { name = "zizmor", specifier = ">=1.33.1" },
 ]
+docs = [{ name = "zensical", specifier = ">=0.1.6" }]
 
 [[package]]
 name = "basedpyright"
