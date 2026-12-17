@@ -28,7 +28,7 @@ wheels = [
 
 [[package]]
 name = "audiobook-to-m4b"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "." }
 default-groups = ["dev", "docs"]
 dependencies = [
