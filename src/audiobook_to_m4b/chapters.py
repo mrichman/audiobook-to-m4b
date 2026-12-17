@@ -178,12 +178,18 @@ def audible_chapter_starts(
         offset += dur
     window = max(10.0, 0.002 * total)
     starts, snapped = [0.0], 0
-    for r in raw[1:]:
-        near = [(abs(e - r), max(s, e - 0.5)) for s, e in gaps if abs(e - r) <= window]
+    for i, r in enumerate(raw[1:], 1):
+        # A break moves to a pause at most halfway to its neighbours, and
+        # never onto the one before: Audible's part headings last 2 to 7 s
+        # ("I. Discover Your Calling", 3 s), and a heading and the chapter
+        # after it would otherwise both land on the same pause.
+        lo = max(r - window, (raw[i - 1] + r) / 2, starts[-1] + 0.5)
+        hi = min(r + window, (r + raw[i + 1]) / 2 if i + 1 < len(raw) else total)
+        near = [(abs(e - r), max(s, e - 0.5, lo)) for s, e in gaps if lo < e <= hi]
         if near:
             starts.append(min(near)[1])
             snapped += 1
         else:
-            starts.append(r)
+            starts.append(max(r, starts[-1] + 0.5))
     titles = [c.get("title") or f"Chapter {i}" for i, c in enumerate(chs, 1)]
     return starts, titles, f"{snapped} of {len(chs) - 1} breaks snapped to pauses"

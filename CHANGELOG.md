@@ -113,6 +113,13 @@ The package and images carry signed build attestations
 
 ### Fixed
 
+- Audible's chapter breaks no longer collapse onto one pause. A part
+  heading Audible lists for 3 seconds ("V. Awaken the Dimensional Mind") and
+  the chapter after it both moved to the nearest pause, leaving a chapter 0
+  seconds long; a break near the start could be pulled back onto "Opening
+  Credits". Each break now moves at most halfway toward its neighbours.
+  This applies to `--fill` and `--chapters audible`.
+
 - A book in several files whose split cut a chapter in two (the first
   file ending in "Part 13", the next beginning with the rest of it) got that
   chapter twice. Now it's one, where the title is unique on both sides.

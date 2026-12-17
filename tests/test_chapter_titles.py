@@ -3,10 +3,12 @@ one the book's title, maybe with a number. The audit reports them and --fill
 takes Audible's list in their place. The titles come from a real library."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from conftest import FakeMedia
 
+from audiobook_to_m4b import chapters
 from audiobook_to_m4b.chapters import titles_say_nothing
 from audiobook_to_m4b.library.audit import audit_library
 from audiobook_to_m4b.library.fill import fill_targets
@@ -64,3 +66,42 @@ def test_the_audit_reports_them_and_fill_takes_them(fake_media: FakeMedia, tmp_p
     assert detail == "6 chapters, 'Behave: The Biology of Humans (Unabridged)' each"
     [f] = fill_targets([b], root, "chapters")
     assert f.chapters and not f.cover
+
+
+def audible(*chapters: tuple[float, str]) -> dict[str, Any]:
+    return {
+        "brandIntroDurationMs": 0,
+        "brandOutroDurationMs": 0,
+        "runtimeLengthMs": 10_000_000,
+        "chapters": [{"startOffsetMs": s * 1000, "title": t} for s, t in chapters],
+    }
+
+
+def place(
+    monkeypatch: pytest.MonkeyPatch, data: dict[str, Any], pauses: list[tuple[float, float]]
+) -> list[float]:
+    monkeypatch.setattr(chapters, "timeline_silences", lambda *_: [pauses])
+    starts, _, _ = chapters.audible_chapter_starts(data, 10_000.0, [], [10_000.0])
+    return starts
+
+
+def test_a_break_moves_to_a_pause_nearby(monkeypatch: pytest.MonkeyPatch):
+    data = audible((0, "Opening Credits"), (1000, "Chapter 1"))
+    assert place(monkeypatch, data, [(1004.0, 1006.0)]) == [0.0, 1005.5]
+
+
+def test_a_part_heading_keeps_its_own_seconds(monkeypatch: pytest.MonkeyPatch):
+    """Mastery: "I. Discover Your Calling" is 3 s of Audible's list, then the
+    chapter. With no pause found before the heading, both breaks used to land
+    on the one after it, leaving a chapter 0 s long."""
+    data = audible((0, "Introduction"), (3178.6, "I. Discover Your Calling"), (3181.6, "Chapter"))
+    starts = place(monkeypatch, data, [(3180.6, 3181.5)])
+    assert starts == [0.0, 3178.6, 3181.0]
+
+
+def test_a_break_isnt_pulled_back_past_its_neighbour(monkeypatch: pytest.MonkeyPatch):
+    """Die With Zero: the only pause near "Dedication" is the opening one, and
+    snapping put it 14 s early, on top of "Opening Credits"."""
+    data = audible((0, "Opening Credits"), (14.8, "Dedication"), (24.5, "Author's Note"))
+    starts = place(monkeypatch, data, [(0.2, 0.7)])
+    assert starts == [0.0, 14.8, 24.5]
