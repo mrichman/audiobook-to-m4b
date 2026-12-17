@@ -255,6 +255,17 @@ which is lossless.
 
 `--normalize` evens out loudness. This changes the audio, so it re-encodes.
 
+#### Audible's own files (`.aa`, `.aax`)
+
+These play only in Audible's app. An `.aa` file needs nothing extra: FFmpeg
+opens it, and its MP3 or ACELP audio is encoded to ALAC like any other. An
+`.aax` file holds AAC encrypted for your Audible account. To read it, give the
+account's activation bytes (8 hex digits) as `activation_bytes` in the config
+file or with `--activation-bytes`; its AAC is then copied as it is, so the
+`.m4b` sounds exactly like the original. Without them, a build stops and says
+so. `.aaxc` files, which need a key for each book from Audible, aren't
+supported.
+
 A book of an hour or more is encoded in pieces on several cores at once and
 joined without a gap or a click, so one long book uses the whole machine.
 `--cores` limits the cores used.
@@ -387,7 +398,9 @@ skipped.
 
 `--audit DIRECTORY` reads an Audiobookshelf library and reports:
 
-- books that won't play in Apple Books or iOS players (MP3 inside `.m4b`)
+- books that won't play in Apple Books or iOS players (MP3 inside `.m4b`), or
+  in anything but Audible's app (`.aa` and `.aax` files); `--fix` converts
+  them, an `.aax` only with `activation_bytes` set
 - books made of separate files, several books sharing a folder, and books loose
   in an author folder (Audiobookshelf then treats the whole folder as one book)
 - books split across folders ("Title CD1", "Title [02]", "part 3"). Parts whose
@@ -476,6 +489,10 @@ collection_folders = ["Star Wars", "Star Trek"]
 Values are checked as they would be on the command line, so a misspelled
 choice or a word where a number belongs stops the program, naming the file and
 the setting to fix. Options given on the command line override the file.
+
+Keep secrets such as `abs_token` and `activation_bytes` here rather than on the
+command line, where other users of the computer can see them in the process
+list.
 
 The Audiobookshelf API token can be given with `--abs-token` or the `ABS_TOKEN`
 environment variable. Build logs, the record of failed books and the locks
@@ -621,6 +638,7 @@ src/audiobook_to_m4b/
   discovery.py       finding a book's audio files and cover
   transcribe.py      Whisper (mlx-whisper or OpenAI's): opening credits and spoken headings
   audible.py         Audible catalog and Audnexus
+  audible_files.py   Audible's .aa and .aax files: the key for .aax
   catalogs.py        LibriVox and Open Library, for books Audible doesn't sell
   gutenberg.py       chapter titles from Project Gutenberg
   audiobookshelf.py  Audiobookshelf API

@@ -13,6 +13,7 @@ lazy import truststore
 from . import output
 from .archive import library_archive
 from .audible import apply_lookup, audnexus_chapters, largest_image, lookup_online
+from .audible_files import require_key
 from .catalogs import apply_elsewhere, librivox_titles, lookup_elsewhere
 from .chapters import audible_chapter_starts, embedded_chapters, silence_chapter_starts
 from .constants import MP4_EXTS, SKIP_DIRS
@@ -158,6 +159,7 @@ def plan_book(
     files = files or find_audio(d, out_arg)
     if not files:
         die(f"no audio files found in {d}")
+    require_key(files)
     say(f"Scanning {len(files)} file(s) in {d} ...")
     tracks = pmap(load_track, files)
     videos = [t.path.name for t in tracks if t.video]

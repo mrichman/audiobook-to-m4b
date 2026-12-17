@@ -14,6 +14,7 @@ lazy import tomllib
 import shtab
 
 from .audible import AUDIBLE_DOMAINS
+from .audible_files import check_key
 from .constants import CONFIG_PATH, DEFAULT_ARCHIVE, LIBRARY_ARCHIVE, STATE_DIR
 from .media import ffmpeg_release, find_whisper, is_mlx_whisper, whisper_version
 from .output import warn
@@ -72,6 +73,7 @@ class Options:
     sample_rate: int | None
     channels: Literal[1, 2] | None
     encoder: str | None
+    activation_bytes: str | None
     # chapters
     chapters: Literal["auto", "title", "filename", "number", "embedded", "silence", "audible"]
     silence_db: float
@@ -170,6 +172,13 @@ class HelpFormatter(argparse.ArgumentDefaultsHelpFormatter):
         ):
             return text
         return super()._get_help_string(action)
+
+
+def activation_bytes(value: str) -> str:
+    try:
+        return check_key(value)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
 
 
 def completes(action: argparse.Action, kind: object) -> None:
@@ -446,6 +455,13 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--sample-rate", type=int, help="output sample rate (alac/aac only)")
     g.add_argument("--channels", type=int, choices=[1, 2], help="output channels (alac/aac)")
     g.add_argument("--encoder", help="ffmpeg AAC encoder (--audio aac only)")
+    g.add_argument(
+        "--activation-bytes",
+        type=activation_bytes,
+        metavar="HEX",
+        help="the 8 hex digits that open your Audible account's .aax files; best "
+        "set as activation_bytes in the config file, out of sight of other users",
+    )
 
     g = ap.add_argument_group("chapters")
     g.add_argument(

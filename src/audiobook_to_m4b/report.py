@@ -8,6 +8,7 @@ lazy import statistics
 lazy import tempfile
 lazy from concurrent.futures import ThreadPoolExecutor
 
+from .audible_files import concat_option
 from .output import say
 from .util import BookError, fmt_time, image_size, pmap, run
 
@@ -105,6 +106,7 @@ def write_concat(tracks: list[Track], durations: list[float], path: Path) -> Pat
         for tr, dur in zip(tracks, durations):
             p = str(tr.path).replace("'", r"'\''")
             fh.write(f"file '{p}'\n")
+            fh.write(concat_option(tr.path))
             # Place each file exactly where the previous one ends, rather than
             # where its (possibly estimated) header says it ends.
             fh.write(f"duration {dur:.6f}\n")

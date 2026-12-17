@@ -136,7 +136,7 @@ def run_library(root: Path, args: Options) -> int:
                 + "; ".join(
                     PROBLEMS[c].split(":")[0] + (f" ({m})" if m else "")
                     for c, m in b.problems
-                    if c in ("mp3-in-mp4", "codec", "separate")
+                    if c in ("mp3-in-mp4", "codec", "audible", "separate")
                 )
             )
             say(f"  -> about {b.alac_bytes / 1e9:.1f} GB as ALAC")

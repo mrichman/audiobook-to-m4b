@@ -78,7 +78,7 @@ def decode_each(plan: BookPlan, tmpd: Path) -> tuple[Path, int, list[tuple[Path,
             str(out),
         ]
         with Traced(cmd) as tr:
-            r = subprocess.run(cmd, check=False, capture_output=True)
+            r = subprocess.run(tr.cmd, check=False, capture_output=True)
             tr.rc = r.returncode
         if r.returncode != 0 or not out.exists():
             die(f"couldn't decode {t.path.name}: {r.stderr.decode(errors='replace')[-300:]}")

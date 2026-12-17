@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 lazy import time
 lazy import unicodedata
 
+from .. import audible_files
 from ..constants import APPLE_DECODES, COVER_NAMES, DISC_RE, IMAGE_EXTS, LIBRARY_ARCHIVE, MP4_EXTS
 from ..discovery import is_audio, skip_dir
 from ..library.deep import deep_scan
@@ -68,14 +69,17 @@ class LibBook:
 
     def fixable(self, mode: str = "playback") -> bool:
         """playback: fix only what won't play; all: also merge separate files."""
-        codes = ("mp3-in-mp4", "codec") + (("separate",) if mode == "all" else ())
+        codes = ("mp3-in-mp4", "codec", "audible") + (("separate",) if mode == "all" else ())
         # Loose in an author folder or the library's top: only a single .m4b
         # is converted where it is; anything else would be named after the
         # folder ("Author.m4b"), so --organize moves it into a folder first.
         in_place = len(self.files) == 1 and self.files[0].suffix.lower() in MP4_EXTS
+        # An .aax can't be opened without the account's key.
+        locked = not audible_files.activation_bytes and any(map(audible_files.is_aax, self.files))
         # A part of a split book is merged with the others instead (--fix all).
         return (
-            self.has(*codes)
+            not locked
+            and self.has(*codes)
             and not self.has("several-books", "mixed", "unreadable", "damaged", "split", "nested")
             and (in_place or not self.has("loose", "root"))
         )
@@ -91,6 +95,8 @@ PROBLEMS = {  # code: heading, in the order the audit lists them
     "unreadable": "Can't be read from this computer (often a file name the network share "
     "mangles); skipped",
     "mp3-in-mp4": "Won't play in Apple Books or Absorb: MP3 audio inside an .m4b",
+    "audible": "Audible's own format (.aa, .aax): plays only in Audible's app; --fix "
+    "converts it (.aax needs activation_bytes)",
     "codec": "May not play on Apple devices",
     "several-books": "Several books in one folder (Audiobookshelf sees them as one book)",
     "loose": "Loose in an author folder (that folder becomes the book; another book "
@@ -200,6 +206,18 @@ def classify(b: LibBook, info: dict[Path, dict[str, Any]], cover_px: int | None)
             b.problems.append(("mp3-in-mp4", f.name))
         elif codec and codec not in APPLE_DECODES:
             b.problems.append(("codec", f"{f.name}: {codec}"))
+    audible = [f for f in other if audible_files.is_audible(f)]
+    if audible:
+        locked = not audible_files.activation_bytes and any(map(audible_files.is_aax, audible))
+        b.problems.append(
+            (
+                "audible",
+                ", ".join(f.name for f in audible[:2])
+                + (f" and {len(audible) - 2} more" if len(audible) > 2 else "")
+                + ("; set activation_bytes to convert it" if locked else ""),
+            )
+        )
+        other = [f for f in other if f not in audible]  # their codec and count are beside the point
     if other:
         codec = info.get(other[0], {}).get("codec") or "?"
         if mp4:

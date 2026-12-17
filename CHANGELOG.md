@@ -14,6 +14,12 @@ The package and images carry signed build attestations
 
 ### Added
 
+- Audible's own files: `.aa` needs nothing extra, and `.aax` opens with the
+  account's activation bytes (`activation_bytes` in the config file, or
+  `--activation-bytes`), its AAC copied as it is. The audit reports both as
+  playing only in Audible's app, and `--fix` converts them. `--debug` hides
+  the key. Not yet tried on a real Audible file: tested with described files
+  and with unencrypted AAC named `.aax` through FFmpeg 9.1.
 - `--chapters-out FILE` writes an `.m4b`'s chapters as `0:12:34 Title` lines,
   and `--chapters-in FILE` puts edited ones back without touching the audio
   (checked unchanged); with `--abs-scan`, Audiobookshelf gets them too.

@@ -3,7 +3,7 @@
 audiobook\-to\-m4b \- merge audiobook files into one chapterized .m4b
 .SH SYNOPSIS
 .B audiobook\-to\-m4b
-[-h] [--config CONFIG] [--version] [--completion {bash,zsh,tcsh,fish,powershell}] [-o OUTPUT] [--output-dir OUTPUT_DIR] [--layout {flat,author-title,abs}] [--no-replace-existing] [-f] [-n] [--debug] [-q] [-i] [--batch] [--no-verify] [--report] [--archive-sources [DIR]] [--audit] [--organize] [--fix [{playback,all}]] [--clean] [--dedupe] [--yes] [--collection-folder NAME] [--fill [{both,chapters,covers}]] [--limit LIMIT] [-j JOBS] [--cores N] [--min-free GB] [--retry-failed] [--notify URL|COMMAND] [--notify-on {change,failure,always}] [--only TEXT] [--restore PATH] [--purge-replaced DAYS] [--json] [--deep] [--audio {auto,copy,alac,aac}] [--normalize [LUFS]] [-b BITRATE] [--sample-rate SAMPLE_RATE] [--channels {1,2}] [--encoder ENCODER] [--chapters {auto,title,filename,number,embedded,silence,audible}] [--silence-db SILENCE_DB] [--silence-min SILENCE_MIN] [--chapter-titles FILE|gutenberg[:ID]|librivox[:ID]|audible|narration] [--chapters-out FILE] [--chapters-in FILE] [--title TITLE] [--author AUTHOR] [--narrator NARRATOR] [--year YEAR] [--genre GENRE] [--description DESCRIPTION] [--publisher PUBLISHER] [--series SERIES] [--series-part SERIES_PART] [--raw-title] [--clean-title] [-c COVER] [--cover-source {auto,local,online}] [-l] [--asin ASIN] [--audible-tolerance PCT] [--region {au,ca,de,es,fr,in,it,jp,uk,us}] [--no-listen] [--whisper WHISPER] [--whisper-model MODEL] [--abs-scan] [--no-abs-sync-chapters] [--no-abs-sync-details] [--abs-url ABS_URL] [--abs-token ABS_TOKEN] [--abs-library ABS_LIBRARY] [directory]
+[-h] [--config CONFIG] [--version] [--completion {bash,zsh,tcsh,fish,powershell}] [-o OUTPUT] [--output-dir OUTPUT_DIR] [--layout {flat,author-title,abs}] [--no-replace-existing] [-f] [-n] [--debug] [-q] [-i] [--batch] [--no-verify] [--report] [--archive-sources [DIR]] [--audit] [--organize] [--fix [{playback,all}]] [--clean] [--dedupe] [--yes] [--collection-folder NAME] [--fill [{both,chapters,covers}]] [--limit LIMIT] [-j JOBS] [--cores N] [--min-free GB] [--retry-failed] [--notify URL|COMMAND] [--notify-on {change,failure,always}] [--only TEXT] [--restore PATH] [--purge-replaced DAYS] [--json] [--deep] [--audio {auto,copy,alac,aac}] [--normalize [LUFS]] [-b BITRATE] [--sample-rate SAMPLE_RATE] [--channels {1,2}] [--encoder ENCODER] [--activation-bytes HEX] [--chapters {auto,title,filename,number,embedded,silence,audible}] [--silence-db SILENCE_DB] [--silence-min SILENCE_MIN] [--chapter-titles FILE|gutenberg[:ID]|librivox[:ID]|audible|narration] [--chapters-out FILE] [--chapters-in FILE] [--title TITLE] [--author AUTHOR] [--narrator NARRATOR] [--year YEAR] [--genre GENRE] [--description DESCRIPTION] [--publisher PUBLISHER] [--series SERIES] [--series-part SERIES_PART] [--raw-title] [--clean-title] [-c COVER] [--cover-source {auto,local,online}] [-l] [--asin ASIN] [--audible-tolerance PCT] [--region {au,ca,de,es,fr,in,it,jp,uk,us}] [--no-listen] [--whisper WHISPER] [--whisper-model MODEL] [--abs-scan] [--no-abs-sync-chapters] [--no-abs-sync-details] [--abs-url ABS_URL] [--abs-token ABS_TOKEN] [--abs-library ABS_LIBRARY] [directory]
 .SH DESCRIPTION
 Merge audiobook files in a directory into one chapterized .m4b.
 
@@ -230,6 +230,11 @@ output channels (alac/aac)
 .TP
 \fB\-\-encoder\fR \fI\,ENCODER\/\fR
 ffmpeg AAC encoder (\-\-audio aac only)
+
+.TP
+\fB\-\-activation\-bytes\fR \fI\,HEX\/\fR
+the 8 hex digits that open your Audible account's .aax files; best set as
+activation_bytes in the config file, out of sight of other users
 
 .SH CHAPTERS
 .TP

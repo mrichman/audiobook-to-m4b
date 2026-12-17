@@ -41,7 +41,7 @@ def run_ffmpeg(
     process while it runs, so the caller can stop it.
     """
     with Traced(cmd) as t:
-        proc = subprocess.Popen(cmd, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
+        proc = subprocess.Popen(t.cmd, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
         result = _run_piped(proc, echo, procs)
         t.rc = result[0]
         return result

@@ -10,7 +10,7 @@ lazy import unicodedata
 
 lazy import truststore
 
-from . import output
+from . import audible_files, output
 from .audiobookshelf import abs_scan
 from .batch import run_batch
 from .build import build_book
@@ -65,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     if args.debug:
         output.debug = True
+    audible_files.activation_bytes = args.activation_bytes
     output.quiet = args.quiet
     COLLECTIONS.clear()
     COLLECTIONS.update(

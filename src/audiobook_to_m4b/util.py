@@ -16,6 +16,7 @@ lazy from concurrent.futures import ThreadPoolExecutor
 from . import output, routing
 from .constants import PROBE_WORKERS
 from .routing import ROUTE
+lazy from .audible_files import masked, with_key
 
 # Top-level folders that hold a franchise written by many authors ("Star
 # Wars"), not one author: from --collection-folder / collection_folders.
@@ -49,12 +50,14 @@ _trace_ids = itertools.count(1)  # pairs a command with its result when they int
 
 
 class Traced:
-    """Wraps running an external command. With --debug, prints the command as
-    a line to paste into a shell, then how it ended and how long it took.
-    Set .rc to the exit status before the block ends."""
+    """Wraps running an external command: run .cmd, which is the command
+    given with the activation bytes added before each Audible .aax input
+    (audible_files.with_key). With --debug, prints it as a line to paste into
+    a shell (the key hidden), then how it ended and how long it took. Set .rc
+    to the exit status before the block ends."""
 
     def __init__(self, cmd: Sequence[str | Path]) -> None:
-        self.cmd: list[str] = [str(c) for c in cmd]
+        self.cmd: list[str] = with_key([str(c) for c in cmd])
         self.rc: int | None = None
         self.id: int = 0
         self.started: float = 0.0
@@ -62,7 +65,7 @@ class Traced:
     def __enter__(self) -> Traced:
         self.id = next(_trace_ids)
         if output.debug:
-            output.trace(f"+ [{self.id}] {shlex.join(self.cmd)}")
+            output.trace(f"+ [{self.id}] {shlex.join(masked(self.cmd))}")
         self.started = time.monotonic()
         return self
 
@@ -84,7 +87,7 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
         # errors="replace": a file name the share mangled can put bytes that
         # aren't UTF-8 into ffmpeg's messages; they mustn't stop the run.
         r = subprocess.run(
-            cmd, check=False, capture_output=True, encoding="utf-8", errors="replace"
+            t.cmd, check=False, capture_output=True, encoding="utf-8", errors="replace"
         )
         t.rc = r.returncode
     return r

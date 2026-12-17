@@ -387,7 +387,7 @@ def notify(
         else:
             cmd = [*shlex.split(target), title, message]
             with Traced(cmd) as t:
-                t.rc = subprocess.run(cmd, check=False, timeout=60).returncode
+                t.rc = subprocess.run(t.cmd, check=False, timeout=60).returncode
     except (OSError, subprocess.SubprocessError) as e:
         warn(f"--notify failed ({e})")
 

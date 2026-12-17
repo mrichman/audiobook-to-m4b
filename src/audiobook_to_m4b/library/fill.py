@@ -387,7 +387,7 @@ def image_px(data: bytes) -> int:
         "pipe:0",
     ]
     with Traced(cmd) as t:
-        r = subprocess.run(cmd, input=data, capture_output=True, check=False)
+        r = subprocess.run(t.cmd, input=data, capture_output=True, check=False)
         t.rc = r.returncode
     out = r.stdout.decode()
     return max((int(x) for x in re.findall(r"\d+", out)), default=0)

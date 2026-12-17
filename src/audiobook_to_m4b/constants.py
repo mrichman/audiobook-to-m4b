@@ -19,6 +19,8 @@ AUDIO_EXTS = frozenset(
         ".wma",
         ".aif",
         ".aiff",
+        ".aa",  # Audible's own formats (audible_files.py)
+        ".aax",
     }
 )
 MP4_EXTS = frozenset({".m4a", ".m4b", ".mp4"})
