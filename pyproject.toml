@@ -135,8 +135,8 @@ reportUnknownLambdaType = false  # stand-in lambdas handed to monkeypatch.setatt
 reportUnknownArgumentType = false  # ... which take any value
 
 # Astral's ty, a second opinion beside basedpyright: they infer types
-# differently, so what one misses the other may find. In CI it doesn't fail
-# the build yet (see BACKLOG.md); `just typecheck` runs both.
+# differently, so what one misses the other may find. CI requires both;
+# `just typecheck` runs both.
 [tool.ty.src]
 include = ["src", "tests", "scripts"]
 

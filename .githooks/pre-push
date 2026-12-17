@@ -1,0 +1,29 @@
+#!/bin/sh
+# What CI's first job checks, before each push, in about 4 seconds: lint,
+# formatting, both type checkers, the tests that need no FFmpeg, and the
+# workflow audit (offline). Turn on with `just hooks` (or `just sync`); skip
+# once with `git push --no-verify`. Checks the working tree, so uncommitted
+# changes count too.
+set -e
+
+# Deleting a branch or tag pushes no code: nothing to check.
+code=""
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+    case $local_sha in
+        *[!0]*) code=1 ;;
+    esac
+done
+[ -n "$code" ] || exit 0
+
+step() {
+    name=$1
+    shift
+    "$@" || { echo "pre-push: $name failed (git push --no-verify skips this check)" >&2; exit 1; }
+}
+
+step "ruff check" uv run --frozen ruff check --quiet
+step "ruff format" uv run --frozen ruff format --check --quiet
+step "basedpyright" uv run --frozen basedpyright
+step "ty" uv run --frozen ty check
+step "tests" uv run --frozen pytest -m "not ffmpeg" -q
+step "zizmor" uv run --frozen zizmor --offline --quiet .github

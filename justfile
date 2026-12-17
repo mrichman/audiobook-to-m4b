@@ -7,9 +7,10 @@ image := "audiobook-to-m4b"
 default:
     @just --list
 
-# Create .venv with the package and dev tools
+# Create .venv with the package and dev tools, and turn on the git hooks
 sync:
     uv sync
+    git config core.hooksPath .githooks
 
 # Run the program, e.g. `just run ~/Downloads/"Author - Title" --dry-run`
 run *args:
@@ -32,10 +33,10 @@ lint:
     uv run ruff check
     uv run ruff format --check
 
-# Check types with basedpyright, then with ty (reported, not yet required)
+# Check types with basedpyright, then with ty
 typecheck:
     uv run basedpyright
-    -uv run ty check
+    uv run ty check
 
 # Fix lint findings that can be fixed automatically, and format
 fmt:
@@ -49,7 +50,7 @@ workflows:
 # Everything CI runs
 check: lint typecheck workflows test
 
-# Check formatting and lint before each commit (.githooks/pre-commit)
+# Lint before each commit and run CI's quick checks before each push (.githooks)
 hooks:
     git config core.hooksPath .githooks
 

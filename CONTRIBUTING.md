@@ -12,9 +12,13 @@ optionally [just](https://github.com/casey/just).
 ```sh
 git clone https://github.com/mrichman/audiobook-to-m4b
 cd audiobook-to-m4b
-uv sync          # .venv with the package and the dev tools
-just hooks       # lint and format check before each commit
+just sync        # .venv with the package and the dev tools, and the git hooks
 ```
+
+The hooks check lint and formatting before each commit, and run CI's quick
+checks (lint, both type checkers, the tests that need no FFmpeg, the workflow
+audit) before each push, in about 4 seconds. Without just: `uv sync`, then
+`git config core.hooksPath .githooks`.
 
 `just` lists the other recipes. The README's
 [Development](README.md#development) section explains the layout of the code.
@@ -23,8 +27,7 @@ just hooks       # lint and format check before each commit
 
 - `just check` passes: ruff, basedpyright, zizmor on the workflows, and the
   tests. `just test-fast` runs the tests that need no FFmpeg in about a second.
-  It also runs ty, a second type checker; CI reports what ty finds without
-  failing yet, but fix what it finds in code you touch.
+  It also runs ty, a second type checker, which CI requires too.
 - `just cov` passes: coverage (of branches) doesn't drop below `fail_under` in
   `pyproject.toml`. If your tests raise it, raise `fail_under` to match.
 - A parser of names or text (folder names, titles, timestamps) has a property

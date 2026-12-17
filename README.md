@@ -546,7 +546,7 @@ uv run pytest -m "not ffmpeg" # the tests that need no FFmpeg, in about a second
 uv run ruff check
 uv run ruff format
 uv run basedpyright          # type check
-uv run ty check               # a second type checker (CI reports it, doesn't require it yet)
+uv run ty check               # a second type checker
 ```
 
 The tests generate short tones and covers with FFmpeg and don't touch the
@@ -581,7 +581,7 @@ recipes (`just` lists them all):
 | `just run ARGS` | the program from this checkout |
 | `just sample-library DIR` | a fake library and downloads folder to try it on (below) |
 | `just release X.Y.Z` | sets the version, commits and tags it (see Releasing below) |
-| `just hooks` | lint and format check before each commit (`git commit --no-verify` skips it) |
+| `just hooks` | lint and format check before each commit, and CI's quick checks (lint, type checks, fast tests, zizmor) before each push; `just sync` turns them on too, `--no-verify` skips them once |
 | `just docker-build`, `just docker-test` | build the image, and run the tests in it |
 | `just docker-build-whisper` | build the image with Whisper, as `audiobook-to-m4b:whisper` |
 | `just dist-check` | builds the wheel and sdist, installs the wheel on its own and runs it |
