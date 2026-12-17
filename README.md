@@ -425,7 +425,9 @@ skipped.
   Audiobookshelf already saw one book. Parts in different formats, or two files of one size, length
   and chapter list (copies, not parts), are never joined; parts whose tags
   disagree wait for `--force`.
-- damaged files, video files, books without chapters or a good cover. The
+- damaged files, video files, books without chapters or a good cover, and
+  chapter titles that name no chapter (each the book's title, maybe with a
+  number: "Influencer-001.mp3"). The
   audit only opens each file; `--deep` also decodes every file to the end,
   finding audio that stops short of its length or frames the decoder rejects.
   That takes a while (about 100x real time, spread over all cores), so the
@@ -444,7 +446,7 @@ Then, if you ask:
 | `--organize` | Moves loose books into `Author/Title` folders. |
 | `--clean` | Moves leftovers away (never deletes). Ebooks, documents and your notes stay. |
 | `--dedupe` | Keeps the best copy of each recording and moves the rest to `_replaced/_duplicates/`, asking for each set unless `--yes`. |
-| `--fill` | Gives books without chapters Audible's chapter list, and books without a good cover Audible's 2400 px one, where Audible has the same book at the same running time. |
+| `--fill` | Gives books without chapters, or whose chapter titles name no chapter, Audible's chapter list, and books without a good cover Audible's 2400 px one, where Audible has the same book at the same running time. |
 
 `--json` prints the report as JSON instead (each book with its problems, split
 books, duplicates, leftovers, and what `--fix`, `--organize` and `--clean` would

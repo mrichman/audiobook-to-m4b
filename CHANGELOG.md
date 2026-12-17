@@ -14,6 +14,12 @@ The package and images carry signed build attestations
 
 ### Added
 
+- The audit reports chapter titles that name no chapter: every one the
+  same ("Mastery (Unabridged)" 22 times) or the book's title and a number
+  ("Influencer-001.mp3", "Titan (part 1 of 3)"), and `--fill` gives those
+  books Audible's chapter list, as it does books without chapters. "Chapter
+  1" to "Chapter N" isn't reported: that is often Audible's own list.
+
 - `--audit --fix tags` takes notes such as "(Unabridged)" and "(62kbps)" out
   of `.m4b` and `.m4a` title, album and sort tags in place, without
   rebuilding (the audio isn't touched, and its length is checked after),

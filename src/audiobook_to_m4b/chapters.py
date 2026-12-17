@@ -8,10 +8,39 @@ from .filecache import remembered
 from .metadata import has_words
 from .output import warn
 from .transcribe import detect_silence
-from .util import fmt_time, pmap
+from .util import fmt_time, norm, pmap
 
 if TYPE_CHECKING:
     from .discovery import Track
+
+
+# Words that only count: "Part 3", "Track 01", "Disc 2", "001.mp3".
+COUNTING_WORDS = re.compile(r"\b(?:part|track|disc|disk|cd|chapter|of|mp3|m4a|m4b|\d+)\b")
+
+
+def titles_say_nothing(titles: list[str], book: str | None) -> bool:
+    """Whether chapter titles name no chapter: every one the same ("Mastery
+    (Unabridged)" 22 times), or the book's title and a number ("Influencer-
+    001.mp3", "Forces of Nature (Unabridged) - 001"). "Chapter 1" to "Chapter
+    40" isn't counted here: that's often what Audible itself has."""
+    if len(titles) < 3:
+        return False
+    if len({t.strip().casefold() for t in titles}) == 1:
+        return True
+    keys = {re.sub(r"\d+", "#", norm(t)) for t in titles}
+    if len(keys) != 1 or not (name := norm(book)):
+        return False
+    # One number counts the chapters; a part and a chapter number ("Atlas
+    # Shrugged Part 1 Chapter 1" to "Part 3 Chapter 10") are a structure.
+    numbers = [re.findall(r"\d+", norm(t)) for t in titles]
+    if sum(len({int(n[i]) for n in numbers}) > 1 for i in range(len(numbers[0]))) > 1:
+        return False
+
+    def words(s: str) -> str:  # both sides alike: "Sea of Tranquility" has an "of"
+        return " ".join(COUNTING_WORDS.sub(" ", s).split())
+
+    # A title of numbers ("1984", "11.22.63") leaves nothing to look for.
+    return bool(title := words(name)) and words(keys.pop().replace("#", " 0 ")).startswith(title)
 
 
 def merge_starts(starts: list[float], total: float) -> list[float]:

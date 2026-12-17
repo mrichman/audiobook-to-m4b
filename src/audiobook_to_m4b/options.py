@@ -352,7 +352,8 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         const="both",
         choices=["both", "chapters", "covers"],
-        help="(implies --audit) give books without chapters Audible's chapter list "
+        help="(implies --audit) give books without chapters, or whose chapter titles "
+        "name no chapter (each the book's title), Audible's chapter list "
         "(placed on the recording's pauses) and books without a cover, or "
         "with one under 600 px, Audible's 2400 px cover; only where Audible "
         "has the same title and author with the same running time (to 2%%). "

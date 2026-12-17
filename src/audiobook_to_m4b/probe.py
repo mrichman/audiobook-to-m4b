@@ -25,6 +25,9 @@ def audit_probe(path: Path) -> dict[str, Any]:
         "codec": audio.get("codec_name"),
         "duration": float(json_obj(info, "format").get("duration") or 0),
         "chapters": len(info.get("chapters", [])),
+        "chapter_titles": [
+            str(json_obj(c, "tags").get("title") or "") for c in info.get("chapters", [])
+        ],
         "title": first(tags, "title"),
         "album": first(tags, "album"),
         "artist": first(tags, "album_artist", "albumartist", "artist"),

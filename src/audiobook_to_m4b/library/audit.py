@@ -10,6 +10,7 @@ lazy import time
 lazy import unicodedata
 
 from .. import audible_files
+from ..chapters import titles_say_nothing
 from ..constants import (
     APPLE_DECODES,
     APPLE_PLAYABLE,
@@ -133,6 +134,8 @@ PROBLEMS = {  # code: heading, in the order the audit lists them
     "video": "Video files, not audio (left out of any .m4b made here)",
     "separate": "Separate audio files rather than one .m4b",
     "no-chapters": "No chapters",
+    "chapter-titles": "Chapter titles that name no chapter (the book's title, and maybe a "
+    "number); --fill takes Audible's",
     "no-cover": "No cover",
     "small-cover": "Small cover (under 600 px)",
     # Tags against the folders (Author/Title, Author/Series/N - Title); the
@@ -267,6 +270,15 @@ def classify(b: LibBook, info: dict[Path, dict[str, Any]], cover_px: int | None)
         if i.get("duration", 0) > 45 * 60 and i.get("chapters", 0) <= 1:
             b.problems.append(
                 ("no-chapters", (f"{f.name}: " if len(files) > 1 else "") + fmt_time(i["duration"]))
+            )
+        elif titles_say_nothing(ts := i.get("chapter_titles") or [], i.get("album")):
+            b.problems.append(
+                (
+                    "chapter-titles",
+                    (f"{f.name}: " if len(files) > 1 else "")
+                    + f"{len(ts)} chapters, {ts[0]!r}"
+                    + (f" to {ts[-1]!r}" if ts[-1] != ts[0] else " each"),
+                )
             )
     # ALAC of decoded speech runs at roughly 55% of 16-bit PCM.
     probed = [info[f] for f in files if f in info]

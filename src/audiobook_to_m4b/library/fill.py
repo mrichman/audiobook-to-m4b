@@ -24,7 +24,7 @@ from ..audible import (
     save_lookup_cache,
 )
 from ..audiobookshelf import abs_item_for, abs_sync_chapters
-from ..chapters import audible_chapter_starts
+from ..chapters import audible_chapter_starts, titles_say_nothing
 from ..constants import COPY_MUXER, IMAGE_EXTS, MP4_EXTS
 from ..discovery import load_track
 from ..jobs import Job, newest_mtime, print_failures, run_jobs
@@ -114,7 +114,10 @@ def fill_targets(books: list[LibBook], root: Path, what: str) -> list[Fill]:
                 mp4
                 and what in ("chapters", "both")
                 and seconds > 45 * 60
-                and i.get("chapters", 0) <= 1
+                and (
+                    i.get("chapters", 0) <= 1
+                    or titles_say_nothing(i.get("chapter_titles") or [], i.get("album"))
+                )
             )
             want_cover = what in ("covers", "both") and px < 600
             tag_author = i.get("artist") or ""
