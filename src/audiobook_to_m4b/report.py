@@ -1,14 +1,14 @@
 """The quality report on a book's sources (--report)."""
 
-import json
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 lazy import statistics
 lazy import tempfile
 lazy from concurrent.futures import ThreadPoolExecutor
 
 from .audible_files import concat_option
+from .media import measure_loudness
 from .output import say
 from .util import BookError, fmt_time, image_size, pmap, run
 
@@ -71,33 +71,6 @@ def edge_levels(t: Track) -> tuple[float, float]:
         return float(m.group(1)) if m and m.group(1) != "-inf" else -120.0
 
     return level(["-t", "0.3"]), level(["-sseof", "-0.3"])
-
-
-def measure_loudness(concat: Path, target: float = -18.0) -> dict[str, Any]:
-    out = run(
-        [
-            "ffmpeg",
-            "-hide_banner",
-            "-nostats",
-            "-f",
-            "concat",
-            "-safe",
-            "0",
-            "-i",
-            str(concat),
-            "-map",
-            "0:a:0",
-            "-af",
-            f"loudnorm=I={target}:TP=-1.5:LRA=11:print_format=json",
-            "-f",
-            "null",
-            "-",
-        ]
-    )
-    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", out.stderr, re.DOTALL)
-    if not m:
-        raise BookError("couldn't measure loudness")
-    return json.loads(m.group(0))
 
 
 def write_concat(tracks: list[Track], durations: list[float], path: Path) -> Path:

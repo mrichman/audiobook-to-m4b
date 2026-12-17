@@ -40,19 +40,11 @@ Internal cleanups whose payoff is mostly for future changes come last.
    Plan: when a change touches one, pull its steps into named functions, and
    turn the limits on for each module as it passes.
 
-7. More of FFmpeg behind media.py.
-    Probing already is (tests describe files with fake_media). Silence
-    detection, loudness and the post-build checks still call ffmpeg directly,
-    so the logic that reads their output (chapter starts from silences, the
-    verify step's decisions) can only be tested on real audio. Move each call
-    into media.py with a parsed result, and test the parsing on canned ffmpeg
-    output.
-
-8. Mutation testing, now and then.
+7. Mutation testing, now and then.
    Run mutmut on chapters.py, parts.py and verify.py to find code the tests
    run but don't check. Not in CI: it takes too long.
 
-9. Decide which Python versions to support.
+8. Decide which Python versions to support.
    It needs 3.15 (lazy imports, frozendict). That's fine for a command
    installed with `uv tool`, which fetches Python, but 3.13+ would let it run
    on a stock Debian or Ubuntu Python, at the cost of those features.

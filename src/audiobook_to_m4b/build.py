@@ -11,11 +11,12 @@ lazy from fractions import Fraction
 from .archive import archive_sources, library_archive, move_into, remove_empty_dirs
 from .encode import extract_cover, ffmpeg_failure, mp4_cover, run_ffmpeg
 from .fs import builds_locally, copy_over
+from .media import measure_loudness
 from .metadata import write_extra_atoms
 from .net import http_get
 from .output import note, result, say, warn
 from .parts import encode_in_parts, encode_parts
-from .report import measure_loudness, write_concat
+from .report import write_concat
 from .util import BookError, Traced, die, ffmeta_escape, fmt_time, pmap, run, split_long_chapters
 from .verify import verify_output
 

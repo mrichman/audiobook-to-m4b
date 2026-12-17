@@ -1,36 +1,16 @@
 """Checking a finished build before it replaces anything."""
 
-import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .constants import APPLE_PLAYABLE
+from .media import audio_md5, probe_file
 from .metadata import read_mp4_extras
 from .output import say
-from .util import fmt_time, json_obj, pmap, run
+from .util import fmt_time, json_obj, pmap
 
 if TYPE_CHECKING:
     from .plan import BookPlan
-
-
-def stream_md5(inputs: list[str], codec_args: list[str]) -> str:
-    out = run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            *inputs,
-            "-map",
-            "0:a:0",
-            *codec_args,
-            "-f",
-            "hash",
-            "-hash",
-            "md5",
-            "-",
-        ]
-    )
-    return out.stdout.strip()
 
 
 def verify_output(
@@ -38,20 +18,7 @@ def verify_output(
 ) -> tuple[list[str], list[str], str | None]:
     """Problems that block the file, warnings, and a note on losslessness."""
     say("Checking the new file ...")
-    out = run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-            "-show_chapters",
-            str(path),
-        ]
-    )
-    info = json.loads(out.stdout or "{}")
+    info = probe_file(path, errors_only=True).info
     streams = info.get("streams", [])
     errors: list[str] = []
     warnings: list[str] = []
@@ -88,7 +55,7 @@ def verify_output(
     src = ["-f", "concat", "-safe", "0", "-i", str(concat)]
     if plan.audio.mode == "copy":
         a, b = pmap(
-            lambda io: stream_md5(*io), [(src, ["-c", "copy"]), (["-i", str(path)], ["-c", "copy"])]
+            lambda io: audio_md5(*io), [(src, ["-c", "copy"]), (["-i", str(path)], ["-c", "copy"])]
         )
         if a and a == b:
             lossless = "audio packets identical to the source"
@@ -97,7 +64,7 @@ def verify_output(
     elif plan.audio.mode == "alac" and not normalized and plan.audio.pcm:
         conv = ["-ar", str(plan.audio.sample_rate), "-ac", str(plan.audio.channels)]
         a, b = pmap(
-            lambda io: stream_md5(*io),
+            lambda io: audio_md5(*io),
             [(src, [*conv, "-c:a", plan.audio.pcm]), (["-i", str(path)], ["-c:a", plan.audio.pcm])],
         )
         if a and a == b:

@@ -96,7 +96,7 @@ show_missing = true
 skip_covered = true
 # The suite's coverage, rounded down: a change that lowers it fails `just cov`
 # and the Docker test stage. Raise it as tests are added.
-fail_under = 80
+fail_under = 83
 
 [dependency-groups]
 dev = [

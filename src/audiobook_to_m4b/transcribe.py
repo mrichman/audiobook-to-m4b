@@ -13,7 +13,7 @@ lazy import statistics
 lazy import tempfile
 
 from .discovery import timeline_position
-from .media import find_whisper, is_mlx_whisper, script_python
+from .media import detect_silence, find_whisper, is_mlx_whisper, script_python
 from .output import note, say
 from .util import die, pmap, run
 
@@ -115,43 +115,6 @@ def mlx_transcribe(
         cmd += ["--language", language]
     outs = [run([*cmd, str(w)]) for w in wavs]
     return next((o for o in outs if o.returncode != 0), outs[-1])
-
-
-def detect_silence(
-    path: Path,
-    noise_db: float,
-    min_len: float,
-    length: float | None = None,
-    *,
-    sseof: float | None = None,
-) -> list[tuple[float, float]]:
-    """(start, end) of each stretch of silence in a file, in seconds."""
-    cmd = ["ffmpeg", "-hide_banner", "-nostats"]
-    if sseof is not None:
-        cmd += ["-sseof", f"{-sseof}"]
-    cmd += [
-        "-i",
-        str(path),
-        "-map",
-        "0:a:0",
-        "-af",
-        f"silencedetect=noise={noise_db}dB:d={min_len}",
-        "-f",
-        "null",
-        "-",
-    ]
-    out = run(cmd)
-    found: list[tuple[float, float]] = []
-    start = None
-    for m in re.finditer(r"silence_(start|end): (-?[\d.]+)", out.stderr):
-        if m.group(1) == "start":
-            start = float(m.group(2))
-        elif start is not None:
-            found.append((start, float(m.group(2))))
-            start = None
-    if start is not None and length is not None:  # silence ran to the end
-        found.append((start, length))
-    return found
 
 
 def extract_clip(

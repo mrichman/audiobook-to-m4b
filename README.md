@@ -654,7 +654,7 @@ src/audiobook_to_m4b/
   cli.py             entry point: one book, a batch, a library or interactive mode
   options.py         command-line options, the config file, --version, --completion
   output.py          what it prints where (results, progress, warnings), exit codes
-  media.py           ffprobe: what a file holds; FFmpeg's and Whisper's versions
+  media.py           ffprobe and FFmpeg's measurements: what a file holds, silences, loudness; versions
   interactive.py     --interactive
   plan.py            what a book will be built from, and where it goes
   build.py           decode, encode, verify, put in place

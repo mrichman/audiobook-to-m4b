@@ -1,10 +1,13 @@
-"""What ffprobe says about a file: its format, streams, tags and chapters,
-and how long its packets add up to.
+"""What ffprobe says about a file (its format, streams, tags and chapters,
+and how long its packets add up to), and what FFmpeg measures in its audio
+(silences, loudness, a checksum).
 
 Planning a book, auditing a library and checking a finished file all start
-from these calls. Tests stand in for them with the fake_media fixture, so the
-logic built on top (reading tags, picking chapters, planning a book) can be
-tested from a description of the files, without FFmpeg or real audio.
+from these calls. Tests stand in for them (probe_file and packet_ticks with
+the fake_media fixture, the others with patch_all), so the logic built on top
+(reading tags, picking chapters, planning and checking a book) can be tested
+without FFmpeg or real audio. What reads FFmpeg's output is a function of its
+own (parse_silences, parse_loudness), tested on output FFmpeg printed.
 """
 
 import functools
@@ -15,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .util import run
+from .util import BookError, run
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,105 @@ def packet_ticks(path: Path) -> int | None:
     if out.returncode != 0:
         return None
     return sum(int(x) for x in out.stdout.split() if x.isdigit())
+
+
+def detect_silence(
+    path: Path, noise_db: float, min_len: float, length: float | None = None
+) -> list[tuple[float, float]]:
+    """(start, end) of each stretch of silence in path's first audio stream,
+    in seconds: quieter than noise_db for min_len seconds or more."""
+    out = run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-nostats",
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            "-af",
+            f"silencedetect=noise={noise_db}dB:d={min_len}",
+            "-f",
+            "null",
+            "-",
+        ]
+    )
+    return parse_silences(out.stderr, length)
+
+
+def parse_silences(stderr: str, length: float | None = None) -> list[tuple[float, float]]:
+    """The stretches silencedetect reported, as (start, end). A start with
+    no end after it (a silence that runs to the end of the file, when FFmpeg
+    doesn't report its end) ends at length, or is left out without one."""
+    found: list[tuple[float, float]] = []
+    start = None
+    for m in re.finditer(r"silence_(start|end): (-?[\d.]+)", stderr):
+        if m.group(1) == "start":
+            start = float(m.group(2))
+        elif start is not None:
+            found.append((start, float(m.group(2))))
+            start = None
+    if start is not None and length is not None:
+        found.append((start, length))
+    return found
+
+
+def measure_loudness(concat: Path, target: float = -18.0) -> dict[str, Any]:
+    """loudnorm's first pass over the files a concat list names: what it
+    measured (input_i, input_tp, input_lra, input_thresh, target_offset, as
+    the strings FFmpeg prints), for the second pass to correct with."""
+    out = run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-nostats",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            str(concat),
+            "-map",
+            "0:a:0",
+            "-af",
+            f"loudnorm=I={target}:TP=-1.5:LRA=11:print_format=json",
+            "-f",
+            "null",
+            "-",
+        ]
+    )
+    return parse_loudness(out.stderr)
+
+
+def parse_loudness(stderr: str) -> dict[str, Any]:
+    """The JSON loudnorm prints after its own log line (print_format=json)."""
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", stderr, re.DOTALL)
+    if not m:
+        raise BookError("couldn't measure loudness")
+    return json.loads(m.group(0))
+
+
+def audio_md5(inputs: list[str], codec_args: list[str]) -> str:
+    """MD5 of the first audio stream of the input (inputs: ffmpeg's options
+    for it, ending in -i FILE) as codec_args turn it out: -c copy hashes the
+    packets as stored, a PCM codec the decoded samples. "" if ffmpeg fails."""
+    out = run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            *inputs,
+            "-map",
+            "0:a:0",
+            *codec_args,
+            "-f",
+            "hash",
+            "-hash",
+            "md5",
+            "-",
+        ]
+    )
+    return out.stdout.strip()
 
 
 @functools.cache

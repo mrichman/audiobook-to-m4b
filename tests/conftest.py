@@ -69,6 +69,7 @@ class FakeMedia(Protocol):
         tags: dict[str, str] | None = ...,
         chapters: list[tuple[float, float, str]] | None = ...,
         cover: int | None = ...,
+        chapter_track: bool = ...,
     ) -> Path: ...
 
 
@@ -275,6 +276,7 @@ def fake_media(patch_all: PatchAll) -> FakeMedia:
         tags: dict[str, str] | None = None,
         chapters: list[tuple[float, float, str]] | None = None,
         cover: int | None = None,
+        chapter_track: bool = False,
     ) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
@@ -301,6 +303,8 @@ def fake_media(patch_all: PatchAll) -> FakeMedia:
                     "disposition": {"attached_pic": 1},
                 }
             )
+        if chapter_track:  # the QuickTime chapter track Apple's players read
+            streams.append({"index": len(streams), "codec_type": "data", "codec_name": "bin_data"})
         described[path.resolve()] = {
             "format": {"duration": str(duration), "bit_rate": str(bit_rate), "tags": tags or {}},
             "streams": streams,
