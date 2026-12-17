@@ -13,3 +13,5 @@ htmlcov/
 coverage.xml
 site/
 .hypothesis/
+actions-runner/
+

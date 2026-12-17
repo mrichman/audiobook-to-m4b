@@ -1,7 +1,6 @@
 # Backlog
 
-Planned work, in the order to do it. Each item notes the evidence (from the
-library on the NAS, audit of 2026-12-11, or from the code) and how to build it.
+Planned work, in the order to do it.
 
 The order weighs what an item is worth against what it costs. Changes that
 catch whole classes of bugs come first. Then features, most asked-for first.
