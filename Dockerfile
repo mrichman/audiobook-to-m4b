@@ -14,7 +14,7 @@
 # propose updates to them. Each is pinned by digest as well, so a tag that's
 # moved (or a registry that's been tampered with) can't change what's built;
 # Dependabot updates the tag and the digest together.
-FROM ghcr.io/astral-sh/uv:0.13.17@sha256:8378047194bd6f361220fb1a9af9cebb3f348ae967f2c7d5997d47fc3dd64fe9 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 # Static FFmpeg builds (amd64 and arm64). Debian's FFmpeg 7.1 writes MP3 in
 # .m4b (--audio copy) with a wrong length, which the checks then refuse.
 FROM mwader/static-ffmpeg:9.1@sha256:dd09509d8c2152bfa601c8c20e3dd166bde906d37951b9f7e8bbd922267f5ac9 AS ffmpeg
